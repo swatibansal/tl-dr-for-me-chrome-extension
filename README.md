@@ -1,7 +1,7 @@
 # Persona Summarizer
 
-A Chrome extension that summarizes the page you are on with Claude, GPT or Gemini, written for the reader
-you choose: a child, a college student, a professional, a junior engineer, a manager, a
+A Chrome extension that summarizes the page or PDF you are on with Claude, GPT or Gemini, written for the
+reader you choose: a child, a college student, a professional, a junior engineer, a manager, a
 skeptic, or anyone you describe in your own words.
 
 - Works from Chrome's side panel, so it stays open while you read.
@@ -32,9 +32,14 @@ Requires Chrome 116 or later. No build step.
 Open any article, pick a reader, a length and a model, then click **Summarize this page**.
 If you select 200 or more characters of text first, only the selection is summarized.
 
-PDFs are not supported yet; the panel says so when the tab is a PDF. Pages whose text is
-inside an iframe, hidden behind a consent overlay, or still loading come back as "not enough
-readable text".
+**PDFs.** When the tab is a PDF, its text is extracted in the browser with pdf.js and summarized
+like a page. If the PDF has no selectable text (a scan), the file itself is sent to the model,
+which reads the pages as images; this works for files up to 20 MB and 100 pages. The status line
+says which of the two happened. Password-protected PDFs and local `file://` PDFs are not
+supported.
+
+Pages whose text is inside an iframe, hidden behind a consent overlay, or still loading come
+back as "not enough readable text".
 
 The first time you summarize a tab you did not open the panel from, Chrome needs permission
 to read it. Either click the toolbar icon on that tab (one-time access) or choose
@@ -51,6 +56,7 @@ core/providers.js       one adapter each for Anthropic, OpenAI and Gemini
 core/schema.js          the JSON schema and a dependency-free validator
 core/partial-json.js    renders JSON while it is still streaming
 core/summarize.js       request -> validate -> retry once with the errors
+core/pdf.js             PDF text extraction (pdf.js) and the limits for sending a file
 core/models.js          providers, model IDs and prices
 eval/                   baseline task set and benchmark runner
 test/                   unit tests (node --test), API mocked
@@ -67,6 +73,13 @@ empty strings and out-of-range lengths are all validation errors.
 (Anthropic Messages, OpenAI Chat Completions, Gemini `streamGenerateContent`) and reads its
 events into one common shape, so prompts, validation, retry, cost and export are identical
 for every model. To add or swap a model, edit the list in `core/models.js`.
+
+**PDFs.** The panel fetches the PDF's bytes from inside its own tab (same origin, so the
+extension's connection allow-list is unchanged) and `core/pdf.js` extracts the text with
+pdf.js, page by page, until the usual character cap. A PDF without a text layer is attached
+to the first message instead; each adapter maps the attachment to its provider's document
+input (Anthropic `document`, OpenAI `file`, Gemini `inline_data`). The text beside it keeps
+the same `<page_content>` framing, so the "data, not instructions" rule covers the file too.
 
 **Retry.** When a reply fails validation, the failed reply and the list of errors (for
 example `$.key_points: expected at least 3 items, got 1`) are sent back in a follow-up turn.
@@ -132,8 +145,8 @@ npm install && npm run e2e
 The end-to-end run loads the unpacked extension in a real Chromium (the one bundled with
 Playwright, or set `PERSONA_CHROME` to another build that accepts `--load-extension`) and
 drives the side panel with the Anthropic API mocked at the network layer: key storage, model
-list, page injection, streaming, validation and retry, rendering, exports, and the error
-paths for browser pages, iframe-only pages and PDFs. It opens a browser window while it runs.
+list, page injection, streaming, validation and retry, rendering, exports, both PDF paths, and
+the error paths for browser pages and iframe-only pages. It opens a browser window while it runs.
 
 ## Privacy and security
 
@@ -156,6 +169,9 @@ What the extension does:
   an optional all-sites permission you can remove again in Settings.
 - **Page content is treated as data.** Title, URL and text are wrapped in one delimited
   block that the page cannot close early, and the model is told to summarize it, not obey it.
+- **A PDF stays in the browser unless it has no selectable text.** Text is extracted locally
+  and only that text is sent. For a scanned PDF the whole file goes to the provider you chose,
+  and the status line says so before the request is made.
 - **Model output is rendered as text, never as HTML.**
 
 What it cannot protect against:
@@ -180,10 +196,11 @@ extension needs. Before listing it on the Chrome Web Store:
 
 ## Not in this version
 
-Slides export, follow-up questions about the page, clickable citations, PDFs and YouTube
-transcripts.
+Slides export, follow-up questions about the page, clickable citations, OCR for scanned PDFs
+on the local side, and YouTube transcripts.
 
 ## Credits
 
 Article extraction uses [Readability.js](https://github.com/mozilla/readability) by Mozilla
-(Apache 2.0), vendored in `vendor/`.
+(Apache 2.0), and PDF text extraction uses [pdf.js](https://github.com/mozilla/pdf.js) 4.10.38
+by Mozilla (Apache 2.0). Both are vendored in `vendor/`.
