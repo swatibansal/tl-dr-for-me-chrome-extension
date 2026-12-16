@@ -287,7 +287,12 @@ function addCustomPersona(e) {
 // ---------- page extraction ----------
 
 class AccessError extends Error {}
-class UnsupportedPageError extends Error {}
+class UnsupportedPageError extends Error {
+  constructor(message, kind = 'page') {
+    super(message);
+    this.kind = kind; // 'page' | 'pdf'
+  }
+}
 
 async function extractPage() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -308,6 +313,7 @@ async function extractPage() {
   }
   const page = results && results[0] && results[0].result;
   if (!page) throw new UnsupportedPageError();
+  if (page.contentType === 'application/pdf') throw new UnsupportedPageError('PDF', 'pdf');
   return page;
 }
 
@@ -401,7 +407,12 @@ async function run() {
       setStatus('');
     } else if (err instanceof UnsupportedPageError) {
       $('result').hidden = true;
-      setStatus('This page cannot be read. Browser pages, the Chrome Web Store and PDFs are not supported.', true);
+      setStatus(
+        err.kind === 'pdf'
+          ? 'This is a PDF, which is not supported yet. If the document has an HTML version, open that instead.'
+          : 'This page cannot be read. Browser pages, the Chrome Web Store and PDFs are not supported.',
+        true,
+      );
     } else {
       if (!state.last) $('result').hidden = true;
       setStatus(friendlyError(err), !(err && err.name === 'AbortError'));

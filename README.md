@@ -32,6 +32,10 @@ Requires Chrome 116 or later. No build step.
 Open any article, pick a reader, a length and a model, then click **Summarize this page**.
 If you select 200 or more characters of text first, only the selection is summarized.
 
+PDFs are not supported yet; the panel says so when the tab is a PDF. Pages whose text is
+inside an iframe, hidden behind a consent overlay, or still loading come back as "not enough
+readable text".
+
 The first time you summarize a tab you did not open the panel from, Chrome needs permission
 to read it. Either click the toolbar icon on that tab (one-time access) or choose
 **Allow on all sites**.
@@ -120,6 +124,16 @@ The tests cover the validator, the partial-JSON parser, each provider's request 
 format, the retry path on all three providers (including that the error message reaches the
 model), key-based model selection, cost calculation, exports, and a full benchmark run
 against a mocked API.
+
+```
+npm install && npm run e2e
+```
+
+The end-to-end run loads the unpacked extension in a real Chromium (the one bundled with
+Playwright, or set `PERSONA_CHROME` to another build that accepts `--load-extension`) and
+drives the side panel with the Anthropic API mocked at the network layer: key storage, model
+list, page injection, streaming, validation and retry, rendering, exports, and the error
+paths for browser pages, iframe-only pages and PDFs. It opens a browser window while it runs.
 
 ## Privacy and security
 

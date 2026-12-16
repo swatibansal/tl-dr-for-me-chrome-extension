@@ -4,10 +4,16 @@
   "private": true,
   "type": "module",
   "description": "Chrome extension that summarizes the current page with Claude, GPT or Gemini for a chosen reader.",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "node --test",
     "eval": "node eval/run.js",
-    "package": "rm -f persona-summarizer-extension.zip && zip -r -q persona-summarizer-extension.zip manifest.json background.js core content sidepanel export vendor icons && echo Created persona-summarizer-extension.zip"
+    "package": "rm -f persona-summarizer-extension.zip && zip -r -q persona-summarizer-extension.zip manifest.json background.js core content sidepanel export vendor icons && echo Created persona-summarizer-extension.zip",
+    "e2e": "node e2e/panel.e2e.js"
+  },
+  "devDependencies": {
+    "playwright-core": "1.49.1"
   }
 }

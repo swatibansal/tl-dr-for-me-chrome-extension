@@ -21,6 +21,8 @@
   const useReadable = readable.length >= 400 || readable.length >= fallback.length;
 
   return {
+    // Chrome's PDF viewer is a document with no readable text; the panel checks this.
+    contentType: document.contentType || '',
     title: (article && article.title) || document.title || '',
     url: location.href,
     text: useReadable ? readable : fallback,
