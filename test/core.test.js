@@ -7,7 +7,7 @@ import { streamMessage, ApiError, friendlyError } from '../core/llm.js';
 import { summarize } from '../core/summarize.js';
 import { costUsd, MODELS, PROVIDERS, modelsFor, availableModels, pickModel } from '../core/models.js';
 import { BUILT_IN_PERSONAS, customPersona } from '../core/personas.js';
-import { buildUserMessage, neutralize, MAX_PAGE_CHARS } from '../core/prompt.js';
+import { buildUserMessage, buildUserContent, buildSystemPrompt, neutralize, MAX_PAGE_CHARS } from '../core/prompt.js';
 import { toMarkdown, toHtml, toMailto, safeFilename } from '../core/export.js';
 import { VALID, sseResponse, fakeFetch } from './helpers.js';
 
@@ -221,4 +221,24 @@ test('exports escape HTML and stay within mailto limits', () => {
   assert.ok(!toHtml(s, { url: 'javascript:alert(1)' }).includes('href'));
   assert.ok(toMailto(s, meta).length < 8000);
   assert.equal(safeFilename('What/is: "this"?'), 'What is this');
+});
+
+// ---------- PDF attachments ----------
+
+test('buildUserContent is the plain message without an attachment and parts with one', () => {
+  const plain = buildUserContent({ persona, length: 'short', page });
+  assert.equal(typeof plain, 'string');
+  assert.equal(plain, buildUserMessage({ persona, length: 'short', page }));
+
+  const pdfPage = {
+    title: 'Scan',
+    url: 'https://x.test/scan.pdf',
+    text: '',
+    attachment: { type: 'pdf', data: 'JVBERi0=', filename: 'scan.pdf', pages: 2 },
+  };
+  const parts = buildUserContent({ persona, length: 'short', page: pdfPage });
+  assert.deepEqual(parts[0], { type: 'pdf', data: 'JVBERi0=', filename: 'scan.pdf' });
+  assert.equal(parts[1].type, 'text');
+  assert.match(parts[1].text, /<page_content>[^]*Title: Scan[^]*Text: the attached PDF document \(2 pages\)[^]*<\/page_content>/);
+  assert.match(buildSystemPrompt(), /attached PDF document/);
 });
