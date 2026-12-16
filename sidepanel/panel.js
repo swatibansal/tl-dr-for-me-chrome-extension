@@ -4,6 +4,7 @@ import { summarize } from '../core/summarize.js';
 import { friendlyError } from '../core/llm.js';
 import { truncatePage } from '../core/prompt.js';
 import { toMarkdown, toPlainText, toHtml, toMailto, safeFilename } from '../core/export.js';
+import { PDF_LIMITS, extractPdfText, checkPdfLimits, fileNameFromUrl, base64ToBytes } from '../core/pdf.js';
 
 const $ = (id) => document.getElementById(id);
 const MIN_PAGE_CHARS = 200;
@@ -287,12 +288,8 @@ function addCustomPersona(e) {
 // ---------- page extraction ----------
 
 class AccessError extends Error {}
-class UnsupportedPageError extends Error {
-  constructor(message, kind = 'page') {
-    super(message);
-    this.kind = kind; // 'page' | 'pdf'
-  }
-}
+class UnsupportedPageError extends Error {}
+class PdfError extends Error {}
 
 async function extractPage() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -313,8 +310,67 @@ async function extractPage() {
   }
   const page = results && results[0] && results[0].result;
   if (!page) throw new UnsupportedPageError();
-  if (page.contentType === 'application/pdf') throw new UnsupportedPageError('PDF', 'pdf');
-  return page;
+  return { ...page, tabId: tab.id };
+}
+
+// ---------- PDFs ----------
+
+let pdfjsPromise = null;
+function loadPdfjs() {
+  // Loaded on first use, so ordinary pages do not pay for pdf.js.
+  pdfjsPromise ||= import('../vendor/pdfjs/pdf.min.mjs').then((lib) => {
+    lib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('vendor/pdfjs/pdf.worker.min.mjs');
+    return lib;
+  });
+  return pdfjsPromise;
+}
+
+/** Runs inside the PDF tab: fetch the PDF's own URL (same origin) and return it as base64. */
+function readPdfInTab(maxBytes) {
+  return fetch(location.href).then(async (res) => {
+    if (!res.ok) return { error: `Could not download this PDF (HTTP ${res.status}).` };
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > maxBytes) {
+      return { error: `This PDF is ${(buf.byteLength / 1048576).toFixed(1)} MB; the limit is 20 MB.` };
+    }
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return { base64: btoa(bin), bytes: buf.byteLength };
+  });
+}
+
+/**
+ * Turn a PDF tab into a page object: its text extracted with pdf.js, or the file itself when
+ * there is no text layer. Also returns the wording for the status line.
+ */
+async function readPdf(tab) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.tabId }, func: readPdfInTab, args: [PDF_LIMITS.maxBytes] });
+  const got = res && res.result;
+  if (!got) throw new PdfError('Could not read this PDF.');
+  if (got.error) throw new PdfError(got.error);
+
+  let pdf;
+  try {
+    pdf = await extractPdfText(await loadPdfjs(), base64ToBytes(got.base64));
+  } catch (err) {
+    if (err && err.name === 'PasswordException') throw new PdfError('This PDF is password-protected.');
+    throw new PdfError('This PDF could not be parsed.');
+  }
+  const title = pdf.title || tab.title || fileNameFromUrl(tab.url);
+  const plural = (n) => `${n} page${n === 1 ? '' : 's'}`;
+  if (pdf.text.length >= MIN_PAGE_CHARS) {
+    const pages = pdf.pagesRead < pdf.numPages ? `${pdf.pagesRead} of ${plural(pdf.numPages)}` : plural(pdf.numPages);
+    const words = pdf.text.trim().split(/\s+/).length.toLocaleString();
+    return { page: { title, url: tab.url, text: pdf.text }, what: `the PDF's text (${pages}, about ${words} words)` };
+  }
+  const tooBig = checkPdfLimits({ bytes: got.bytes, numPages: pdf.numPages });
+  if (tooBig) throw new PdfError(tooBig);
+  const mb = (got.bytes / 1048576).toFixed(1);
+  return {
+    page: { title, url: tab.url, text: '', attachment: { type: 'pdf', data: got.base64, filename: fileNameFromUrl(tab.url), pages: pdf.numPages } },
+    what: `the PDF file itself (${plural(pdf.numPages)}, ${mb} MB; it has no selectable text)`,
+  };
 }
 
 async function grantAccess() {
@@ -350,24 +406,33 @@ async function run() {
   setStatus('Reading the page…');
 
   try {
-    const page = await extractPage();
-    const usingSelection = page.selection.length >= MIN_SELECTION_CHARS;
-    const text = usingSelection ? page.selection : page.text;
-    if (text.length < MIN_PAGE_CHARS) {
-      setStatus('There is not enough readable text on this page to summarize.', true);
-      return;
+    const extracted = await extractPage();
+    let page;
+    let what;
+    if (extracted.contentType === 'application/pdf') {
+      setStatus('Reading the PDF…');
+      ({ page, what } = await readPdf(extracted));
+    } else {
+      const usingSelection = extracted.selection.length >= MIN_SELECTION_CHARS;
+      const text = usingSelection ? extracted.selection : extracted.text;
+      if (text.length < MIN_PAGE_CHARS) {
+        setStatus('There is not enough readable text on this page to summarize.', true);
+        return;
+      }
+      const { truncated } = truncatePage(text);
+      const words = text.trim().split(/\s+/).length.toLocaleString();
+      const source = usingSelection ? 'your selected text' : truncated ? 'the first part of the page' : 'the page text';
+      what = `${source} (about ${words} words)`;
+      page = { title: extracted.title, url: extracted.url, text };
     }
-    const { truncated } = truncatePage(text);
     // Say exactly what is leaving the browser and where it is going.
-    const words = text.trim().split(/\s+/).length.toLocaleString();
     let host = 'this page';
     try {
       host = new URL(page.url).hostname || host;
     } catch {
       /* keep the generic wording */
     }
-    const what = usingSelection ? 'your selected text' : truncated ? 'the first part of the page' : 'the page text';
-    setStatus(`Sending ${what} (about ${words} words) from ${host} to ${PROVIDERS[getModel(model).provider].name} for ${persona.name}…`);
+    setStatus(`Sending ${what} from ${host} to ${PROVIDERS[getModel(model).provider].name} for ${persona.name}…`);
 
     state.controller = new AbortController();
     render({}, true);
@@ -377,7 +442,7 @@ async function run() {
       model,
       persona,
       length: state.length,
-      page: { title: page.title, url: page.url, text },
+      page,
       signal: state.controller.signal,
       onPartial: (partial) => render(partial, true),
       onRetry: () => setStatus('The reply did not match the expected format. Asking once more…'),
@@ -407,12 +472,10 @@ async function run() {
       setStatus('');
     } else if (err instanceof UnsupportedPageError) {
       $('result').hidden = true;
-      setStatus(
-        err.kind === 'pdf'
-          ? 'This is a PDF, which is not supported yet. If the document has an HTML version, open that instead.'
-          : 'This page cannot be read. Browser pages, the Chrome Web Store and PDFs are not supported.',
-        true,
-      );
+      setStatus('This page cannot be read. Browser pages and the Chrome Web Store are not supported.', true);
+    } else if (err instanceof PdfError) {
+      $('result').hidden = true;
+      setStatus(err.message, true);
     } else {
       if (!state.last) $('result').hidden = true;
       setStatus(friendlyError(err), !(err && err.name === 'AbortError'));

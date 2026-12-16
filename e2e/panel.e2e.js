@@ -162,8 +162,23 @@ try {
   check('browser page is rejected', /cannot be read/.test(await status()), await status());
   const framed = await summarizeAt(`${base}/iframe`, /not enough|Done|cannot/);
   check('iframe-only page reports not enough text', /not enough readable text/.test(framed), framed);
-  const pdf = await summarizeAt(`${base}/doc.pdf`, /not enough|Done|cannot|PDF/);
-  check('PDF is reported as a PDF, not as a short page', /PDF/.test(pdf) && !/not enough readable text/.test(pdf), pdf);
+
+  // PDFs: text layer -> extracted text; no text layer -> the file itself as a document block
+  const textBefore = apiCalls.length;
+  const textPdf = await summarizeAt(`${base}/text.pdf`, /Done|usable summary|not enough|cannot|PDF/);
+  check('text PDF is summarized', /Done/.test(textPdf), textPdf);
+  const textCall = apiCalls[textBefore];
+  const textContent = textCall && textCall.body.messages[0].content;
+  check('text PDF reaches the API as extracted text', typeof textContent === 'string' && /Attention Is All You Need[^]*Transformer/.test(textContent));
+  check('text PDF title comes from PDF metadata', typeof textContent === 'string' && /Title: Attention Is All You Need/.test(textContent));
+
+  const blankBefore = apiCalls.length;
+  const blankPdf = await summarizeAt(`${base}/blank.pdf`, /Done|usable summary|not enough|cannot|PDF/);
+  check('scanned PDF is summarized from the file', /Done/.test(blankPdf), blankPdf);
+  const blankCall = apiCalls[blankBefore];
+  const doc = blankCall && Array.isArray(blankCall.body.messages[0].content) && blankCall.body.messages[0].content[0];
+  check('scanned PDF reaches the API as a document block', !!doc && doc.type === 'document' && doc.source.media_type === 'application/pdf' && doc.source.data.startsWith('JVBERi0'), doc && doc.type);
+  check('scanned PDF text block names the attachment', !!blankCall && /Text: the attached PDF document \(1 page\)/.test(blankCall.body.messages[0].content[1].text));
 
   // Key removal
   await panel.click('#settingsToggle');

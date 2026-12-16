@@ -11,15 +11,8 @@ const paras = (text) => text.split(/\n\s*\n/).map((p) => `<p>${esc(p)}</p>`).joi
 const fixture = (name) => fs.readFileSync(path.join(FIX, `${name}.txt`), 'utf8');
 const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title></head><body>${body}</body></html>`;
 
-// The smallest PDF Chrome's viewer will open: one empty page, no text layer.
-const TINY_PDF = [
-  '%PDF-1.4',
-  '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
-  '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
-  '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >> endobj',
-  'trailer << /Root 1 0 R >>',
-  '%%EOF',
-].join('\n');
+// PDF fixtures shared with the unit tests: text.pdf has a text layer, blank.pdf does not.
+const PDFS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'test', 'fixtures');
 
 const routes = {
   '/article': () => page('Consumer lag', `<nav><a href="/">Home</a></nav><main><article><h1>Understanding Consumer Lag in Kafka</h1>${paras(fixture('kafka-lag'))}</article></main><footer>© Example</footer>`),
@@ -35,9 +28,9 @@ const routes = {
 export function startFixtures(port = 0) {
   const server = http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://x');
-    if (pathname === '/doc.pdf') {
+    if (pathname === '/text.pdf' || pathname === '/blank.pdf') {
       res.setHeader('content-type', 'application/pdf');
-      return res.end(TINY_PDF);
+      return res.end(fs.readFileSync(path.join(PDFS, pathname.slice(1))));
     }
     const route = routes[pathname];
     if (!route) {
