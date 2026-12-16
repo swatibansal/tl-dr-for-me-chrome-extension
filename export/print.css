@@ -1,0 +1,11 @@
+body { font: 12pt/1.55 Georgia, "Times New Roman", serif; color: #111; max-width: 42rem; margin: 2.5rem auto; padding: 0 1.5rem; }
+h1 { font-size: 20pt; line-height: 1.25; margin: 0 0 0.4rem; }
+h2 { font: 600 9pt/1.2 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.08em; color: #555; margin: 1.6rem 0 0.5rem; }
+.by { font: 10pt system-ui, sans-serif; color: #555; margin: 0 0 1.2rem; }
+.tldr { font-size: 13pt; }
+li { margin: 0.35rem 0; }
+dt { font-weight: bold; margin-top: 0.5rem; }
+dd { margin: 0; }
+.src { font: 9pt system-ui, sans-serif; color: #555; margin-top: 2rem; word-break: break-all; }
+.bar { font: 10pt system-ui, sans-serif; margin-bottom: 1.5rem; }
+@media print { .bar { display: none; } body { margin: 0 auto; } }

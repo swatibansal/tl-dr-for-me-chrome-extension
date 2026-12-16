@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Persona Summarizer</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="top">
+      <h1>Persona Summarizer</h1>
+      <button id="settingsToggle" class="link" type="button" aria-expanded="false" aria-controls="settings">
+        Settings
+      </button>
+    </header>
+
+    <section id="settings" class="card" hidden>
+      <form id="keysForm">
+        <div id="keyFields"></div>
+        <label class="check">
+          <input type="checkbox" id="remember" />
+          Remember keys after Chrome closes
+        </label>
+        <p class="hint" id="rememberHint"></p>
+        <div class="row">
+          <button type="submit">Save keys</button>
+          <span id="keyStatus" class="hint" role="status"></span>
+        </div>
+      </form>
+      <p class="hint">
+        Add a key for each provider you want to use; its models then appear in the Model list.
+        Each key is sent only to its own provider.
+      </p>
+      <div id="siteAccess" class="row" hidden>
+        <span class="hint">You allowed this extension to read any site you summarize.</span>
+        <button id="revoke" type="button">Remove site access</button>
+      </div>
+    </section>
+
+    <main>
+      <fieldset class="group">
+        <legend>Summarize for</legend>
+        <div id="personas" class="chips" role="radiogroup" aria-label="Reader"></div>
+        <form id="customForm" class="row">
+          <input
+            id="customInput"
+            type="text"
+            maxlength="300"
+            placeholder="Or describe a reader, e.g. a skeptical CFO"
+            aria-label="Describe a custom reader"
+          />
+          <button type="submit">Add</button>
+        </form>
+      </fieldset>
+
+      <div class="row options">
+        <label>
+          Length
+          <select id="length"></select>
+        </label>
+        <label>
+          Model
+          <select id="model"></select>
+        </label>
+      </div>
+
+      <div class="row">
+        <button id="go" class="primary" type="button">Summarize this page</button>
+        <button id="stop" type="button" hidden>Stop</button>
+      </div>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+
+      <div id="access" class="card notice" hidden>
+        <p>
+          Persona Summarizer needs permission to read this tab. Click the toolbar icon on this tab
+          for one-time access, or allow it on every site you choose to summarize.
+        </p>
+        <button id="grant" type="button">Allow on all sites</button>
+      </div>
+
+      <article id="result" class="card result" hidden aria-live="off">
+        <h2 id="rTitle"></h2>
+        <p id="rTldr" class="tldr"></p>
+        <section id="rPointsWrap">
+          <h3>Key points</h3>
+          <ul id="rPoints"></ul>
+        </section>
+        <section id="rGlossaryWrap" hidden>
+          <h3>Glossary</h3>
+          <dl id="rGlossary"></dl>
+        </section>
+        <section id="rQuestionsWrap" hidden>
+          <h3>Questions to explore</h3>
+          <ul id="rQuestions"></ul>
+        </section>
+      </article>
+
+      <details id="rawWrap" class="card" hidden>
+        <summary>Show what the model returned</summary>
+        <pre id="raw"></pre>
+      </details>
+
+      <div id="exports" class="row exports" hidden>
+        <button id="copy" type="button">Copy</button>
+        <button id="copyMd" type="button">Copy Markdown</button>
+        <button id="email" type="button">Email</button>
+        <button id="pdf" type="button">PDF</button>
+        <button id="download" type="button">Download .md</button>
+      </div>
+
+      <p id="meta" class="meta"></p>
+    </main>
+
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>

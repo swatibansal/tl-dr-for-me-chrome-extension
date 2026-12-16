@@ -1,0 +1,13 @@
+Understanding Consumer Lag in Kafka
+
+Consumer lag is the gap between the newest message written to a partition and the last message a consumer group has committed as processed. If a partition's latest offset is 10,500 and the group's committed offset is 10,200, the lag on that partition is 300 messages. Lag is the single most useful health signal for a consuming service, because it tells you whether the service is keeping up with the rate at which producers write.
+
+Some lag is normal. Consumers fetch in batches, so a healthy group usually shows a small, stable number that rises and falls. What matters is the trend. Lag that grows steadily means consumers process more slowly than producers write. Lag that jumps suddenly and then recovers often points to a rebalance, a deployment, or a brief downstream outage.
+
+There are three common causes of sustained lag. The first is slow processing: each message triggers a database write or an HTTP call that takes longer than expected. The second is too few consumers for the number of partitions, which leaves capacity unused. The third is frequent rebalancing. Every time a consumer joins or leaves the group, partitions are reassigned, and with the default eager protocol all consumers stop processing until the reassignment completes.
+
+Rebalances are often self-inflicted. If a consumer takes longer than max.poll.interval.ms to process one batch, the broker assumes it has died and removes it from the group. The consumer then rejoins, which triggers a second rebalance. Teams usually fix this by reducing max.poll.records so that each batch finishes faster, or by moving slow work off the polling thread. Switching to the cooperative sticky assignor also helps, because it only moves the partitions that need to move instead of pausing the whole group.
+
+Adding partitions raises the ceiling on parallelism, but it is not free. Messages with the same key may land on a different partition after the change, which breaks ordering guarantees for keys that were in flight. Plan partition counts early and change them rarely.
+
+To monitor lag, track it per partition rather than only as a group total, since a single stuck partition can hide behind a healthy average. Alert on lag that keeps increasing over a window of several minutes rather than on a fixed threshold, because a fixed number that suits a quiet topic will fire constantly on a busy one.

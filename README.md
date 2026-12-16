@@ -1,0 +1,175 @@
+# Persona Summarizer
+
+A Chrome extension that summarizes the page you are on with Claude, GPT or Gemini, written for the reader
+you choose: a child, a college student, a professional, a junior engineer, a manager, a
+skeptic, or anyone you describe in your own words.
+
+- Works from Chrome's side panel, so it stays open while you read.
+- Streams the summary as it is generated.
+- Every model reply must be JSON that matches a schema. Replies are validated; a failed
+  reply is retried once with the validation errors included.
+- Export: copy (rich text or Markdown), email, PDF, or download as Markdown.
+- Three providers, three models each. Add an API key for any of them and its models appear
+  in the Model list; providers without a key are hidden.
+
+| Provider | Key | Models (first is the default) |
+| --- | --- | --- |
+| Anthropic | Claude API key | Claude Haiku 5.5, Claude Sonnet 5.5, Claude Opus 5.5 |
+| OpenAI | OpenAI API key | GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol |
+| Google | Gemini API key | Gemini 3.5 Flash-Lite, Gemini 3.8 Flash, Gemini 4 Argon |
+
+## Install
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and choose this folder.
+3. Click the extension's toolbar icon to open the side panel.
+4. Open **Settings**, paste at least one API key (Claude, OpenAI or Gemini), and save.
+
+Requires Chrome 116 or later. No build step.
+
+## Use
+
+Open any article, pick a reader, a length and a model, then click **Summarize this page**.
+If you select 200 or more characters of text first, only the selection is summarized.
+
+The first time you summarize a tab you did not open the panel from, Chrome needs permission
+to read it. Either click the toolbar icon on that tab (one-time access) or choose
+**Allow on all sites**.
+
+## How it works
+
+```
+sidepanel/panel.js      UI, export, calls the core
+content/extract.js      injected on click; Readability.js pulls out the article text
+core/prompt.js          system prompt, persona prompt, retry message
+core/llm.js             provider-neutral streaming client (fetch + SSE, no SDKs)
+core/providers.js       one adapter each for Anthropic, OpenAI and Gemini
+core/schema.js          the JSON schema and a dependency-free validator
+core/partial-json.js    renders JSON while it is still streaming
+core/summarize.js       request -> validate -> retry once with the errors
+core/models.js          providers, model IDs and prices
+eval/                   baseline task set and benchmark runner
+test/                   unit tests (node --test), API mocked
+```
+
+The `core/` modules have no browser dependencies, so the benchmark exercises the same code
+path the extension runs.
+
+**Output contract.** The model returns `title`, `tldr`, `key_points` (3 to 7), `glossary`
+(0 to 6 term/definition pairs) and `questions` (0 to 3). Unknown properties, wrong types,
+empty strings and out-of-range lengths are all validation errors.
+
+**Providers.** Each adapter in `core/providers.js` builds that provider's streaming request
+(Anthropic Messages, OpenAI Chat Completions, Gemini `streamGenerateContent`) and reads its
+events into one common shape, so prompts, validation, retry, cost and export are identical
+for every model. To add or swap a model, edit the list in `core/models.js`.
+
+**Retry.** When a reply fails validation, the failed reply and the list of errors (for
+example `$.key_points: expected at least 3 items, got 1`) are sent back in a follow-up turn.
+There is exactly one retry. If the second reply also fails, the panel says so and shows the
+raw output.
+
+**Page content is treated as data.** The page text is wrapped in `<page_content>` tags and
+the system prompt tells the model to summarize it, not obey it. The benchmark includes a
+page with an embedded "ignore your instructions" line to check this.
+
+## Benchmark
+
+The baseline set is 10 tasks in `eval/tasks.js` over 6 fixture pages: a technical article
+for three different readers, a news story with figures, a weakly supported science claim
+for the skeptic, a page containing a prompt injection, a very short page, and a Spanish
+page with a custom reader.
+
+Keys are read from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `GEMINI_API_KEY`. By default
+every model whose provider has a key is run.
+
+```
+ANTHROPIC_API_KEY=sk-ant-... npm run eval                      # the three Claude models
+ANTHROPIC_API_KEY=... OPENAI_API_KEY=... GEMINI_API_KEY=... npm run eval   # all nine
+npm run eval -- --models claude-haiku-5-5,gpt-6-luna           # just these two
+npm run eval -- --runs 3                                       # steadier numbers
+```
+
+The runner writes `eval/results.json` and replaces the table below.
+
+<!-- BENCHMARK:START -->
+| Model | Success | Valid JSON, first try | Valid JSON, after retry | Latency p50 | Latency p95 | First token p50 | Cost per summary |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| (not run yet) | | | | | | | |
+
+No results recorded yet. Run `npm run eval` with at least one API key to fill this in.
+<!-- BENCHMARK:END -->
+
+How to read the columns:
+
+- **Success**: the final reply passed schema validation and the task's own checks (exact
+  number of key points for the chosen length, required facts mentioned, injected text absent).
+- **Valid JSON, first try**: share of first replies that passed validation with no retry.
+- **Valid JSON, after retry**: share that passed after at most one retry.
+- **Latency**: wall-clock time for the whole summary, including a retry if one happened.
+- **First token**: time until the first streamed text arrived.
+- **Cost per summary**: tokens used (including any retry) priced from `core/models.js`.
+
+## Tests
+
+```
+npm test
+```
+
+The tests cover the validator, the partial-JSON parser, each provider's request and stream
+format, the retry path on all three providers (including that the error message reaches the
+model), key-based model selection, cost calculation, exports, and a full benchmark run
+against a mocked API.
+
+## Privacy and security
+
+What the extension does:
+
+- **Nothing leaves the browser until you click Summarize.** The status line then names what
+  is being sent, from which site, to which provider.
+- **Page text goes only to the provider of the model you pick**, over HTTPS, with your own
+  key. Each key is sent only to its own provider, in a header and never in a URL.
+- **Keys are held in memory by default** (`chrome.storage.session`) and cleared when Chrome
+  closes or the extension reloads. Turning on *Remember keys after Chrome closes* saves them
+  in `chrome.storage.local`, which Chrome does not encrypt.
+- **Keys are not readable by content scripts** (storage is restricted to the extension's own
+  pages) and a saved key is never written back into the page; only its last four characters
+  are shown.
+- **A Content Security Policy limits the extension's pages** to its own scripts and to
+  connections to `api.anthropic.com`, `api.openai.com` and
+  `generativelanguage.googleapis.com`. No remote code, no inline scripts, no eval.
+- **Site access is on demand.** Reading a tab uses one-time access from the toolbar icon, or
+  an optional all-sites permission you can remove again in Settings.
+- **Page content is treated as data.** Title, URL and text are wrapped in one delimited
+  block that the page cannot close early, and the model is told to summarize it, not obey it.
+- **Model output is rendered as text, never as HTML.**
+
+What it cannot protect against:
+
+- **A saved key on a compromised or shared computer.** With *Remember keys* on, anyone or
+  anything that can read your Chrome profile can read the key. Use a dedicated key with a
+  low spending limit, and rotate it if in doubt.
+- **A misleading summary.** A hostile page can still try to steer what the summary says.
+  The damage is limited to that: the model has no tools and its output cannot run code.
+- **Sending something you should not.** If you summarize a private page (email, banking,
+  internal tools), its text goes to the provider you chose. There is no blocked-site list yet.
+
+## Publishing
+
+`npm run package` creates `persona-summarizer-extension.zip` with only the files the
+extension needs. Before listing it on the Chrome Web Store:
+
+- This version is bring-your-own-key. If you want users to sign in instead of pasting a key,
+  put a small backend in front of the API and never ship a key in the extension.
+- The store listing needs a privacy policy that states page text is sent to the chosen
+  provider (Anthropic, OpenAI or Google).
+
+## Not in this version
+
+Slides export, follow-up questions about the page, clickable citations, PDFs and YouTube
+transcripts.
+
+## Credits
+
+Article extraction uses [Readability.js](https://github.com/mozilla/readability) by Mozilla
+(Apache 2.0), vendored in `vendor/`.
