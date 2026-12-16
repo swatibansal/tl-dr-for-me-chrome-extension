@@ -1,5 +1,5 @@
 import { streamMessage } from './llm.js';
-import { buildSystemPrompt, buildUserMessage, buildRetryMessage } from './prompt.js';
+import { buildSystemPrompt, buildUserContent, buildRetryMessage } from './prompt.js';
 import { parseAndValidate } from './schema.js';
 import { parsePartialJson } from './partial-json.js';
 import { costUsd } from './models.js';
@@ -33,7 +33,8 @@ export async function summarize({
   fetchImpl,
 }) {
   const system = buildSystemPrompt();
-  const messages = [{ role: 'user', content: buildUserMessage({ persona, length, page }) }];
+  // A string for web pages; [pdfPart, textPart] when the page is an attached PDF.
+  const messages = [{ role: 'user', content: buildUserContent({ persona, length, page }) }];
   const attempts = [];
   let result = null;
 

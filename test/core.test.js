@@ -242,3 +242,20 @@ test('buildUserContent is the plain message without an attachment and parts with
   assert.match(parts[1].text, /<page_content>[^]*Title: Scan[^]*Text: the attached PDF document \(2 pages\)[^]*<\/page_content>/);
   assert.match(buildSystemPrompt(), /attached PDF document/);
 });
+
+test('summarize sends the attachment on the first turn and plain text on the retry', async () => {
+  const fetch = fakeFetch([JSON.stringify({ ...VALID, key_points: ['one'] }), JSON.stringify(VALID)]);
+  const pdfPage = {
+    title: 'Scan',
+    url: 'https://x.test/scan.pdf',
+    text: '',
+    attachment: { type: 'pdf', data: 'JVBERi0=', filename: 'scan.pdf', pages: 1 },
+  };
+  const out = await summarize({ apiKey: 'k', model: 'claude-haiku-5-5', persona, page: pdfPage, fetchImpl: fetch });
+  assert.equal(out.ok, true);
+  const first = fetch.calls[0].body.messages[0].content;
+  assert.equal(first[0].type, 'document');
+  const retry = fetch.calls[1].body.messages;
+  assert.equal(retry[0].content[0].type, 'document');
+  assert.equal(typeof retry[2].content, 'string');
+});
