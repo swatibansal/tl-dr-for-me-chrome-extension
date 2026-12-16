@@ -6,10 +6,10 @@ import { PDF_LIMITS, extractPdfText, checkPdfLimits, fileNameFromUrl, base64ToBy
 
 // The tests exercise the exact pdf.js build the extension ships. That build warns once on
 // load that Node should use the `legacy` build; it works for text extraction, so mute it.
-const warn = console.warn;
-console.warn = () => {};
+const log = console.log;
+console.log = () => {}; // pdf.js prints its warnings with console.log
 const pdfjs = await import('../vendor/pdfjs/pdf.min.mjs');
-console.warn = warn;
+console.log = log;
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
 const read = (name) => new Uint8Array(fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
 
