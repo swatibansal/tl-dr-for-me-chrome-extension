@@ -7,7 +7,7 @@ import { MODELS, PROVIDERS, modelsFor, availableModels, pickModel, providersWith
 import { ADAPTERS } from '../core/providers.js';
 import { BUILT_IN_PERSONAS } from '../core/personas.js';
 import { keysFromEnv } from '../eval/run.js';
-import { VALID } from './helpers.js';
+import { VALID, sseResponse } from './helpers.js';
 
 const persona = BUILT_IN_PERSONAS[2];
 const page = { title: 'T', url: 'https://example.test/', text: 'Some page text. '.repeat(40) };
@@ -221,3 +221,44 @@ for (const [model, respond] of [
     assert.equal(out.usage.input_tokens, model.startsWith('gpt') ? 240 : 300);
   });
 }
+
+// ---------- PDF attachments ----------
+
+const PARTS = [
+  { type: 'pdf', data: 'JVBERi0=', filename: 'scan.pdf' },
+  { type: 'text', text: 'Summarize.' },
+];
+
+test('Anthropic: PDF parts become a document block before the text block', async () => {
+  const rec = recorder(() => sseResponse('{}'));
+  await streamMessage({
+    apiKey: 'k',
+    model: 'claude-haiku-5-5',
+    system: 's',
+    messages: [{ role: 'user', content: PARTS }, { role: 'assistant', content: 'a' }],
+    fetchImpl: rec,
+  });
+  assert.deepEqual(rec.calls[0].body.messages[0].content, [
+    { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' } },
+    { type: 'text', text: 'Summarize.' },
+  ]);
+  assert.equal(rec.calls[0].body.messages[1].content, 'a');
+});
+
+test('OpenAI: PDF parts become a file input with a data URL', async () => {
+  const rec = recorder(() => openaiResponse('{}'));
+  await streamMessage({ apiKey: 'k', model: 'gpt-6-luna', system: 's', messages: [{ role: 'user', content: PARTS }], fetchImpl: rec });
+  assert.deepEqual(rec.calls[0].body.messages[1].content, [
+    { type: 'file', file: { filename: 'scan.pdf', file_data: 'data:application/pdf;base64,JVBERi0=' } },
+    { type: 'text', text: 'Summarize.' },
+  ]);
+});
+
+test('Gemini: PDF parts become inline_data before the text part', async () => {
+  const rec = recorder(() => geminiResponse('{}'));
+  await streamMessage({ apiKey: 'k', model: 'gemini-4-argon', system: 's', messages: [{ role: 'user', content: PARTS }], fetchImpl: rec });
+  assert.deepEqual(rec.calls[0].body.contents[0].parts, [
+    { inline_data: { mime_type: 'application/pdf', data: 'JVBERi0=' } },
+    { text: 'Summarize.' },
+  ]);
+});

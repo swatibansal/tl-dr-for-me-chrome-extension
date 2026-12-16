@@ -5,6 +5,28 @@
 // The neutral input is { system, messages: [{ role: 'user' | 'assistant', content }] }.
 // Token usage is normalized to { input_tokens, output_tokens }, where output
 // includes any reasoning/thinking tokens because every provider bills them as output.
+//
+// Message content is a string, or an array of parts for a PDF attachment:
+//   { type: 'text', text } | { type: 'pdf', data (base64), filename }
+
+const isParts = (content) => Array.isArray(content);
+const parts = (content) => (isParts(content) ? content : [{ type: 'text', text: String(content) }]);
+
+const anthropicPart = (p) =>
+  p.type === 'pdf'
+    ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: p.data } }
+    : { type: 'text', text: p.text };
+
+const openaiPart = (p) =>
+  p.type === 'pdf'
+    ? { type: 'file', file: { filename: p.filename || 'document.pdf', file_data: `data:application/pdf;base64,${p.data}` } }
+    : { type: 'text', text: p.text };
+
+const geminiPart = (p) => (p.type === 'pdf' ? { inline_data: { mime_type: 'application/pdf', data: p.data } } : { text: p.text });
+
+/** String content is sent as-is; parts are mapped with the provider's block shape. */
+const mapContent = (messages, toPart) =>
+  messages.map((m) => ({ role: m.role, content: isParts(m.content) ? m.content.map(toPart) : m.content }));
 
 export const ADAPTERS = {
   anthropic: {
@@ -18,7 +40,7 @@ export const ADAPTERS = {
           // Required for requests that carry a browser Origin header.
           'anthropic-dangerous-direct-browser-access': 'true',
         },
-        body: { model, max_tokens: maxTokens, system, messages, stream: true },
+        body: { model, max_tokens: maxTokens, system, messages: mapContent(messages, anthropicPart), stream: true },
       };
     },
     onEvent(event, acc) {
@@ -62,7 +84,7 @@ export const ADAPTERS = {
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
         body: {
           model,
-          messages: [{ role: 'system', content: system }, ...messages],
+          messages: [{ role: 'system', content: system }, ...mapContent(messages, openaiPart)],
           max_completion_tokens: maxTokens,
           stream: true,
           stream_options: { include_usage: true }, // adds a final chunk carrying token usage
@@ -102,7 +124,7 @@ export const ADAPTERS = {
           system_instruction: { parts: [{ text: system }] },
           contents: messages.map((m) => ({
             role: m.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: m.content }],
+            parts: parts(m.content).map(geminiPart),
           })),
           generationConfig: { maxOutputTokens: maxTokens },
         },
