@@ -78,8 +78,7 @@ core/models.js          providers, model IDs and prices
 eval/                   baseline task set and benchmark runner
 test/                   unit tests (node --test), API mocked
 e2e/                    browser suite: the extension in Chromium, API mocked at the network
-demo/                   demo recorder, the video and its YouTube listing
-docs/superpowers/       design specs and implementation plans
+demo/                   demo recorder and the video
 ```
 
 The `core/` modules have no browser dependencies, so the benchmark exercises the same code
