@@ -109,6 +109,13 @@
         </section>
       </article>
 
+      <section id="thread" class="card thread" hidden aria-live="polite"></section>
+
+      <form id="askForm" class="row ask" hidden>
+        <input id="askInput" type="text" maxlength="300" placeholder="Ask about this page" aria-label="Ask a question about this page" />
+        <button type="submit" id="askGo">Ask</button>
+      </form>
+
       <details id="rawWrap" class="card" hidden>
         <summary>Show what the model returned</summary>
         <pre id="raw"></pre>

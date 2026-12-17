@@ -1,6 +1,7 @@
 import { PROVIDERS, getModel, modelsFor, providersWithKeys, pickModel } from '../core/models.js';
 import { BUILT_IN_PERSONAS, LENGTHS, LANGUAGES, customPersona } from '../core/personas.js';
 import { summarize } from '../core/summarize.js';
+import { answerQuestion } from '../core/followup.js';
 import { friendlyError } from '../core/llm.js';
 import { truncatePage } from '../core/prompt.js';
 import { toMarkdown, toPlainText, toHtml, toMailto, safeFilename } from '../core/export.js';
@@ -23,7 +24,7 @@ const state = {
   custom: [], // free-text descriptions of user-defined readers
   blockedSites: [...DEFAULT_BLOCKED_SITES], // hostnames the extension never reads
   controller: null, // AbortController while a request is running
-  last: null, // { summary, meta } of the most recent valid summary
+  last: null, // { summary, meta, page, thread } of the most recent valid summary; page text stays in memory only
 };
 
 init();
@@ -91,6 +92,11 @@ async function init() {
   $('email').addEventListener('click', emailSummary);
   $('pdf').addEventListener('click', openPrintView);
   $('download').addEventListener('click', downloadMarkdown);
+  $('askForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = $('askInput').value.trim();
+    if (q) ask(q);
+  });
 }
 
 // ---------- settings ----------
@@ -439,6 +445,8 @@ async function run() {
   $('access').hidden = true;
   $('rawWrap').hidden = true;
   $('exports').hidden = true;
+  $('askForm').hidden = true;
+  $('thread').hidden = true;
   $('meta').textContent = '';
   setBusy(true);
   setStatus('Reading the page…');
@@ -498,12 +506,20 @@ async function run() {
     });
 
     if (out.ok) {
+      const thread = [];
       state.last = {
         summary: out.summary,
-        meta: { persona: persona.name, url: page.url, model: getModel(model).name },
+        meta: { persona: persona.name, url: page.url, model: getModel(model).name, thread },
+        page,
+        persona,
+        model,
+        thread,
       };
       render(out.summary, false);
+      renderThread();
       $('exports').hidden = false;
+      $('askForm').hidden = false;
+      $('askInput').value = '';
       setStatus(out.attempts.length > 1 ? 'Done (needed one retry).' : 'Done.');
     } else {
       $('result').hidden = true;
@@ -538,7 +554,82 @@ async function run() {
 
 function setBusy(busy) {
   $('go').disabled = busy;
+  $('askGo').disabled = busy;
   $('stop').hidden = !busy;
+}
+
+// ---------- follow-up questions ----------
+
+async function ask(question) {
+  if (state.controller || !state.last) return;
+  if (!state.last.page) {
+    setStatus('Open the page and summarize it again to ask questions about it.', true);
+    return;
+  }
+  const { page, summary, thread, persona, model } = state.last;
+  const turn = { question, answer: '' };
+  thread.push(turn);
+  renderThread(turn);
+  setBusy(true);
+  setStatus(`Asking ${PROVIDERS[getModel(model).provider].name}…`);
+  state.controller = new AbortController();
+  try {
+    const out = await answerQuestion({
+      apiKey: state.keys[getModel(model).provider],
+      model,
+      page,
+      summary,
+      thread: thread.slice(0, -1),
+      question,
+      language: state.language,
+      signal: state.controller.signal,
+      onPartial: (partial) => {
+        turn.answer = str(partial.answer);
+        renderThread(turn);
+      },
+      onRetry: () => setStatus('The reply did not match the expected format. Asking once more…'),
+    });
+    if (out.ok) {
+      turn.answer = out.value.answer;
+      renderThread();
+      setStatus(`Answered${out.attempts.length > 1 ? ' (needed one retry)' : ''}.`);
+      $('meta').textContent = metaLine(model, out);
+      $('askInput').value = '';
+    } else {
+      thread.pop();
+      renderThread();
+      setStatus('The model did not return a usable answer after one retry. Try again or switch model.', true);
+    }
+  } catch (err) {
+    thread.pop();
+    renderThread();
+    setStatus(friendlyError(err), !(err && err.name === 'AbortError'));
+  } finally {
+    state.controller = null;
+    setBusy(false);
+  }
+  void persona;
+}
+
+/** Render the question/answer thread; `streamingTurn` is the one still being answered. */
+function renderThread(streamingTurn = null) {
+  const wrap = $('thread');
+  const thread = (state.last && state.last.thread) || [];
+  wrap.hidden = thread.length === 0;
+  wrap.replaceChildren(
+    ...thread.map((t) => {
+      const turn = document.createElement('div');
+      turn.className = 'turn' + (t === streamingTurn ? ' streaming' : '');
+      const q = document.createElement('p');
+      q.className = 'q';
+      q.textContent = t.question;
+      const a = document.createElement('p');
+      a.className = 'a';
+      a.textContent = t.answer;
+      turn.append(q, a);
+      return turn;
+    }),
+  );
 }
 
 function setStatus(text, isError = false) {
@@ -583,7 +674,24 @@ function render(s, streaming) {
 
   const questions = arr(s.questions).map(str).filter(Boolean);
   $('rQuestionsWrap').hidden = questions.length === 0;
-  fillList($('rQuestions'), questions);
+  if (streaming) fillList($('rQuestions'), questions);
+  else fillButtons($('rQuestions'), questions, ask);
+}
+
+function fillButtons(ul, items, onClick) {
+  ul.replaceChildren(
+    ...items.map((t) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ask';
+      b.textContent = t;
+      b.title = 'Ask this question about the page';
+      b.addEventListener('click', () => onClick(t));
+      li.append(b);
+      return li;
+    }),
+  );
 }
 
 const str = (v) => (typeof v === 'string' ? v : '');

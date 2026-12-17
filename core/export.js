@@ -13,6 +13,10 @@ export function toMarkdown(summary, meta = {}) {
     out.push('', '## Questions to explore', '');
     for (const q of summary.questions) out.push(`- ${q}`);
   }
+  if (meta.thread && meta.thread.length) {
+    out.push('', '## Follow-up', '');
+    for (const t of meta.thread) out.push(`**Q: ${t.question}**`, '', t.answer, '');
+  }
   if (meta.url) out.push('', `Source: ${meta.url}`);
   return out.join('\n') + '\n';
 }
@@ -29,6 +33,10 @@ export function toPlainText(summary, meta = {}) {
   if (summary.questions.length) {
     out.push('', 'Questions to explore:');
     for (const q of summary.questions) out.push(`  - ${q}`);
+  }
+  if (meta.thread && meta.thread.length) {
+    out.push('', 'Follow-up:');
+    for (const t of meta.thread) out.push(`  Q: ${t.question}`, `  A: ${t.answer}`, '');
   }
   if (meta.url) out.push('', `Source: ${meta.url}`);
   return out.join('\n') + '\n';
@@ -53,6 +61,10 @@ export function toHtml(summary, meta = {}) {
   }
   if (summary.questions.length) {
     html += `<h2>Questions to explore</h2><ul>${li(summary.questions.map(esc))}</ul>`;
+  }
+  if (meta.thread && meta.thread.length) {
+    html += '<h2>Follow-up</h2>';
+    for (const t of meta.thread) html += `<p><strong>Q: ${esc(t.question)}</strong></p><p>${esc(t.answer)}</p>`;
   }
   if (/^https?:\/\//i.test(meta.url || '')) {
     html += `<p>Source: <a href="${esc(meta.url)}">${esc(meta.url)}</a></p>`;

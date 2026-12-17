@@ -1,6 +1,6 @@
 import { streamMessage } from './llm.js';
 import { buildSystemPrompt, buildUserContent, buildRetryMessage } from './prompt.js';
-import { parseAndValidate } from './schema.js';
+import { parseAndValidate, SUMMARY_SCHEMA } from './schema.js';
 import { parsePartialJson } from './partial-json.js';
 import { costUsd } from './models.js';
 
@@ -21,21 +21,16 @@ const MAX_ATTEMPTS = 2; // the first try plus exactly one retry
  *     firstAttemptValid, usage, costUsd, latencyMs, ttftMs }
  * Throws ApiError (or AbortError) for transport-level failures.
  */
-export async function summarize({
-  apiKey,
-  model,
-  persona,
-  length = 'medium',
-  language = 'auto',
-  page,
-  signal,
-  onPartial,
-  onRetry,
-  fetchImpl,
-}) {
-  const system = buildSystemPrompt();
-  // A string for web pages; [pdfPart, textPart] when the page is an attached PDF.
-  const messages = [{ role: 'user', content: buildUserContent({ persona, length, page, language }) }];
+/**
+ * Send a request whose reply must be a JSON object matching `schema`. If validation fails the
+ * model is asked once more, with its own reply and the validation errors in the conversation.
+ *
+ * Callbacks: onPartial(partialObject, attemptNumber), onRetry(errors).
+ * Resolves to { ok, value, errors, attempts, firstAttemptValid, usage, costUsd, latencyMs, ttftMs }.
+ * Throws ApiError (or AbortError) for transport-level failures.
+ */
+export async function requestJson({ apiKey, model, system, messages, schema = SUMMARY_SCHEMA, maxTokens, signal, onPartial, onRetry, fetchImpl }) {
+  const turns = [...messages];
   const attempts = [];
   let result = null;
 
@@ -44,7 +39,8 @@ export async function summarize({
       apiKey,
       model,
       system,
-      messages,
+      messages: turns,
+      maxTokens,
       signal,
       fetchImpl,
       onText: onPartial
@@ -55,7 +51,7 @@ export async function summarize({
         : undefined,
     });
 
-    result = parseAndValidate(reply.text);
+    result = parseAndValidate(reply.text, schema);
     if (!result.ok && reply.stopReason === 'max_tokens') {
       result.errors.unshift('reply was cut off before the JSON was complete; be more concise');
     }
@@ -72,7 +68,7 @@ export async function summarize({
     if (result.ok || n === MAX_ATTEMPTS) break;
 
     if (onRetry) onRetry(result.errors);
-    messages.push(
+    turns.push(
       { role: 'assistant', content: reply.text || '(empty reply)' },
       { role: 'user', content: buildRetryMessage(result.errors) },
     );
@@ -88,7 +84,7 @@ export async function summarize({
 
   return {
     ok: result.ok,
-    summary: result.ok ? result.value : null,
+    value: result.ok ? result.value : null,
     errors: result.ok ? [] : result.errors,
     attempts,
     firstAttemptValid: attempts[0].valid,
@@ -98,4 +94,24 @@ export async function summarize({
     latencyMs: attempts.reduce((sum, a) => sum + a.latencyMs, 0),
     ttftMs: attempts[0].ttftMs,
   };
+}
+
+/**
+ * Summarize a page for a persona. See requestJson for the validation and retry behaviour.
+ * Resolves to the requestJson result plus `summary` (the validated object, or null).
+ */
+export async function summarize({ apiKey, model, persona, length = 'medium', language = 'auto', page, signal, onPartial, onRetry, fetchImpl }) {
+  const out = await requestJson({
+    apiKey,
+    model,
+    system: buildSystemPrompt(),
+    // A string for web pages; [pdfPart, textPart] when the page is an attached PDF.
+    messages: [{ role: 'user', content: buildUserContent({ persona, length, page, language }) }],
+    schema: SUMMARY_SCHEMA,
+    signal,
+    onPartial,
+    onRetry,
+    fetchImpl,
+  });
+  return { ...out, summary: out.value };
 }

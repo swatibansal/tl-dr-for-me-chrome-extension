@@ -8,7 +8,7 @@ import { summarize } from '../core/summarize.js';
 import { costUsd, MODELS, PROVIDERS, modelsFor, availableModels, pickModel } from '../core/models.js';
 import { BUILT_IN_PERSONAS, LANGUAGES, customPersona } from '../core/personas.js';
 import { buildUserMessage, buildUserContent, buildSystemPrompt, neutralize, MAX_PAGE_CHARS } from '../core/prompt.js';
-import { toMarkdown, toHtml, toMailto, safeFilename } from '../core/export.js';
+import { toMarkdown, toPlainText, toHtml, toMailto, safeFilename } from '../core/export.js';
 import { VALID, sseResponse, fakeFetch } from './helpers.js';
 
 const persona = BUILT_IN_PERSONAS[0];
@@ -274,4 +274,12 @@ test('buildUserMessage names the output language only when one is chosen', () =>
   assert.match(buildUserMessage({ persona, page, language: 'hi' }), /^Output language: Hindi\.$/m);
   assert.match(buildUserMessage({ persona, page, language: 'fr' }), /^Output language: French\.$/m);
   assert.match(buildSystemPrompt(), /Output language/);
+});
+
+test('exports include the follow-up thread when there is one', () => {
+  const thread = [{ question: 'Why?', answer: 'Because <lag> grows.' }];
+  assert.match(toMarkdown(VALID, { thread }), /## Follow-up\n\n\*\*Q: Why\?\*\*\n\nBecause <lag> grows\./);
+  assert.match(toPlainText(VALID, { thread }), /Follow-up:\n  Q: Why\?\n  A: Because <lag> grows\./);
+  assert.match(toHtml(VALID, { thread }), /<h2>Follow-up<\/h2><p><strong>Q: Why\?<\/strong><\/p><p>Because &lt;lag&gt; grows\.<\/p>/);
+  assert.doesNotMatch(toMarkdown(VALID, {}), /Follow-up/);
 });
