@@ -7,6 +7,7 @@ import { truncatePage } from '../core/prompt.js';
 import { toMarkdown, toPlainText, toHtml, toMailto, safeFilename } from '../core/export.js';
 import { PDF_LIMITS, extractPdfText, checkPdfLimits, fileNameFromUrl, base64ToBytes } from '../core/pdf.js';
 import { DEFAULT_BLOCKED_SITES, normalizeSite, isBlocked } from '../core/blocklist.js';
+import { entryFrom, addEntry, searchEntries } from '../core/history.js';
 
 const $ = (id) => document.getElementById(id);
 const MIN_PAGE_CHARS = 200;
@@ -23,6 +24,8 @@ const state = {
   personaId: 'professional',
   custom: [], // free-text descriptions of user-defined readers
   blockedSites: [...DEFAULT_BLOCKED_SITES], // hostnames the extension never reads
+  history: [], // saved summaries, newest first (core/history.js)
+  saveHistory: true,
   controller: null, // AbortController while a request is running
   last: null, // { summary, meta, page, thread } of the most recent valid summary; page text stays in memory only
 };
@@ -30,7 +33,7 @@ const state = {
 init();
 
 async function init() {
-  const saved = await chrome.storage.local.get(['keys', 'apiKey', 'rememberKeys', 'model', 'length', 'personaId', 'custom', 'blockedSites', 'language']);
+  const saved = await chrome.storage.local.get(['keys', 'apiKey', 'rememberKeys', 'model', 'length', 'personaId', 'custom', 'blockedSites', 'language', 'history', 'saveHistory']);
   const onDisk = saved.keys && typeof saved.keys === 'object' ? saved.keys : {};
   if (saved.apiKey && !onDisk.anthropic) onDisk.anthropic = saved.apiKey; // v1.0 stored one Claude key here
   // Keys already saved on disk by an earlier version stay there until the user decides otherwise.
@@ -49,6 +52,8 @@ async function init() {
   state.personaId = saved.personaId || 'professional';
   if (!findPersona(state.personaId)) state.personaId = 'professional';
   if (Array.isArray(saved.blockedSites)) state.blockedSites = saved.blockedSites;
+  if (Array.isArray(saved.history)) state.history = saved.history;
+  state.saveHistory = saved.saveHistory !== false;
 
   renderKeyFields();
   renderModels();
@@ -59,6 +64,15 @@ async function init() {
   if (!state.model) toggleSettings(true);
 
   $('settingsToggle').addEventListener('click', () => toggleSettings($('settings').hidden));
+  $('historyToggle').addEventListener('click', () => toggleHistory($('history').hidden));
+  $('historySearch').addEventListener('input', () => renderHistory());
+  $('clearHistory').addEventListener('click', () => {
+    state.history = [];
+    persist({ history: [] });
+    renderHistory();
+  });
+  $('saveHistory').checked = state.saveHistory;
+  $('saveHistory').addEventListener('change', (e) => persist({ saveHistory: (state.saveHistory = e.target.checked) }));
   $('keysForm').addEventListener('submit', saveKeys);
   $('remember').addEventListener('change', async (e) => {
     state.remember = e.target.checked;
@@ -126,6 +140,86 @@ function persist(values) {
 function toggleSettings(open) {
   $('settings').hidden = !open;
   $('settingsToggle').setAttribute('aria-expanded', String(open));
+  if (open) toggleHistory(false);
+}
+
+// ---------- history ----------
+
+function toggleHistory(open) {
+  $('history').hidden = !open;
+  $('historyToggle').setAttribute('aria-expanded', String(open));
+  if (open) {
+    toggleSettings(false);
+    renderHistory();
+    $('historySearch').focus();
+  }
+}
+
+function renderHistory() {
+  const entries = searchEntries(state.history, $('historySearch').value);
+  $('historyEmpty').hidden = entries.length > 0;
+  $('historyEmpty').textContent = state.history.length ? 'No saved summaries match.' : 'No saved summaries yet.';
+  $('historyList').replaceChildren(
+    ...entries.map((e) => {
+      const li = document.createElement('li');
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'open';
+      const t = document.createElement('span');
+      t.className = 't';
+      t.textContent = e.title;
+      const m = document.createElement('span');
+      m.className = 'm';
+      m.textContent = [e.host, e.persona, new Date(e.at).toLocaleString()].filter(Boolean).join(' · ');
+      open.append(t, m);
+      open.addEventListener('click', () => openHistoryEntry(e));
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'delete';
+      del.textContent = '×';
+      del.setAttribute('aria-label', `Delete "${e.title}" from history`);
+      del.addEventListener('click', () => {
+        state.history = state.history.filter((x) => x.id !== e.id);
+        persist({ history: state.history });
+        renderHistory();
+      });
+      li.append(open, del);
+      return li;
+    }),
+  );
+}
+
+/** Show a saved summary. Exports work; questions need the page, which is not stored. */
+function openHistoryEntry(e) {
+  if (state.controller) return;
+  const thread = e.thread.map((t) => ({ ...t }));
+  state.last = {
+    summary: e.summary,
+    meta: { persona: e.persona, url: e.url, model: e.model, thread },
+    page: null,
+    thread,
+    historyId: e.id,
+  };
+  toggleHistory(false);
+  $('access').hidden = true;
+  $('rawWrap').hidden = true;
+  render(e.summary, false);
+  renderThread();
+  $('exports').hidden = false;
+  $('askForm').hidden = false;
+  $('meta').textContent = `${e.model} · saved ${new Date(e.at).toLocaleString()}`;
+  setStatus('Opened from history. Open the page and summarize it again to ask new questions.');
+}
+
+/** Save or update the current summary in history. */
+function recordHistory() {
+  if (!state.last || !state.saveHistory) return;
+  const { summary, meta, thread } = state.last;
+  const entry = entryFrom({ summary, meta, thread });
+  if (state.last.historyId) entry.id = state.last.historyId;
+  else state.last.historyId = entry.id;
+  state.history = addEntry(state.history, entry);
+  persist({ history: state.history });
 }
 
 /** Write keys to the chosen storage area and make sure no copy is left in the other one. */
@@ -527,14 +621,16 @@ async function run({ tabId } = {}) {
       const thread = [];
       state.last = {
         summary: out.summary,
-        meta: { persona: persona.name, url: page.url, model: getModel(model).name, thread },
+        meta: { persona: persona.name, url: page.url, model: getModel(model).name, language: state.language, thread },
         page,
-        persona,
         model,
         thread,
+        tabId: extracted.tabId,
+        isPdf: extracted.contentType === 'application/pdf',
       };
       render(out.summary, false);
       renderThread();
+      recordHistory();
       $('exports').hidden = false;
       $('askForm').hidden = false;
       $('askInput').value = '';
@@ -584,7 +680,7 @@ async function ask(question) {
     setStatus('Open the page and summarize it again to ask questions about it.', true);
     return;
   }
-  const { page, summary, thread, persona, model } = state.last;
+  const { page, summary, thread, model } = state.last;
   const turn = { question, answer: '' };
   thread.push(turn);
   renderThread(turn);
@@ -610,6 +706,7 @@ async function ask(question) {
     if (out.ok) {
       turn.answer = out.value.answer;
       renderThread();
+      recordHistory();
       setStatus(`Answered${out.attempts.length > 1 ? ' (needed one retry)' : ''}.`);
       $('meta').textContent = metaLine(model, out);
       $('askInput').value = '';
@@ -626,7 +723,6 @@ async function ask(question) {
     state.controller = null;
     setBusy(false);
   }
-  void persona;
 }
 
 /** Render the question/answer thread; `streamingTurn` is the one still being answered. */

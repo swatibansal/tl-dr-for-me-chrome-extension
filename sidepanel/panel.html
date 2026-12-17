@@ -9,10 +9,24 @@
   <body>
     <header class="top">
       <h1>Persona Summarizer</h1>
-      <button id="settingsToggle" class="link" type="button" aria-expanded="false" aria-controls="settings">
-        Settings
-      </button>
+      <div class="links">
+        <button id="historyToggle" class="link" type="button" aria-expanded="false" aria-controls="history">
+          History
+        </button>
+        <button id="settingsToggle" class="link" type="button" aria-expanded="false" aria-controls="settings">
+          Settings
+        </button>
+      </div>
     </header>
+
+    <section id="history" class="card history" hidden>
+      <div class="row">
+        <input id="historySearch" type="search" placeholder="Search saved summaries" aria-label="Search saved summaries" />
+        <button id="clearHistory" type="button">Clear all</button>
+      </div>
+      <ul id="historyList" class="history-list"></ul>
+      <p id="historyEmpty" class="hint" hidden>No saved summaries yet.</p>
+    </section>
 
     <section id="settings" class="card" hidden>
       <form id="keysForm">
@@ -22,6 +36,11 @@
           Remember keys after Chrome closes
         </label>
         <p class="hint" id="rememberHint"></p>
+        <label class="check">
+          <input type="checkbox" id="saveHistory" />
+          Save a history of summaries on this computer
+        </label>
+        <p class="hint">Only the summary, its URL and your follow-ups are saved, never the page text.</p>
         <div class="row">
           <button type="submit">Save keys</button>
           <span id="keyStatus" class="hint" role="status"></span>
