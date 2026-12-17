@@ -70,6 +70,17 @@ export function sseBody(provider, text, { inputTokens = 900, outputTokens = 120 
     .join('');
 }
 
+/** True when a request body is a follow-up question rather than a summary (by its system prompt). */
+export function isAnswerRequest(provider, body) {
+  const system =
+    provider === 'anthropic'
+      ? body.system
+      : provider === 'openai'
+        ? (body.messages || []).find((m) => m.role === 'system')?.content
+        : body.system_instruction?.parts?.[0]?.text;
+  return /answer questions about one web page/i.test(String(system || ''));
+}
+
 export const API_URL_PATTERNS = {
   anthropic: 'https://api.anthropic.com/v1/messages',
   openai: 'https://api.openai.com/v1/chat/completions',

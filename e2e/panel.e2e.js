@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startFixtures } from './fixtures.js';
-import { stageExtension, extensionWorker, sseBody, VALID_SUMMARY as VALID } from './stage.js';
+import { stageExtension, extensionWorker, sseBody, isAnswerRequest, VALID_SUMMARY as VALID } from './stage.js';
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -40,7 +40,7 @@ try {
     apiCalls.push({ headers: route.request().headers(), body });
     // First reply breaks the schema so the retry path is exercised; the second is valid.
     // Follow-up questions (recognised by their system prompt) get an answer object.
-    const isAnswer = /answer questions about one web page/i.test(body.system || '');
+    const isAnswer = isAnswerRequest('anthropic', body);
     const reply = isAnswer
       ? { answer: `Alert when lag keeps growing for several minutes. (${apiCalls.length})` }
       : apiCalls.length === 1

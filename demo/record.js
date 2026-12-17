@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startFixtures } from '../e2e/fixtures.js';
-import { ROOT, stageExtension, extensionWorker, sseBody, VALID_SUMMARY, API_URL_PATTERNS } from '../e2e/stage.js';
+import { ROOT, stageExtension, extensionWorker, sseBody, isAnswerRequest, VALID_SUMMARY, API_URL_PATTERNS } from '../e2e/stage.js';
 import { MODELS, PROVIDERS } from '../core/models.js';
 
 // ---------- arguments and keys ----------
@@ -77,9 +77,11 @@ try {
 
   if (MOCK) {
     for (const [id, pattern] of Object.entries(API_URL_PATTERNS)) {
-      await ctx.route(pattern, (route) =>
-        route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sseBody(id, JSON.stringify(VALID_SUMMARY)) }),
-      );
+      await ctx.route(pattern, (route) => {
+        const body = JSON.parse(route.request().postData() || '{}');
+        const reply = isAnswerRequest(id, body) ? { answer: 'Watch the lag trend over several minutes before alerting; a single spike is normal during a rebalance.' } : VALID_SUMMARY;
+        return route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sseBody(id, JSON.stringify(reply)) });
+      });
     }
   }
 
@@ -130,7 +132,7 @@ try {
     const start = Date.now();
     while (Date.now() - start < ms) {
       const s = await status();
-      if (/Done|not enough|cannot|rejected|error|too large|Could not|Stopped/i.test(s)) return s;
+      if (/Done|Answered|not enough|cannot|rejected|error|too large|Could not|Stopped|usable/i.test(s)) return s;
       await sleep(150);
     }
     return status();
@@ -157,7 +159,22 @@ try {
   caption('An arXiv abstract, summarized for a child. The summary streams in as the model writes it.');
   await sleep(1500);
   await summarize('Child');
-  await sleep(3500);
+  await sleep(3000);
+
+  if (await panel.isVisible('#rPoints li .source')) {
+    caption('Every key point carries a quote from the page. Click "source" and the page scrolls to the passage and highlights it.');
+    await sleep(1200);
+    await panel.click('#rPoints li .source');
+    await sleep(3500);
+  }
+
+  if (await panel.isVisible('#rQuestions .ask')) {
+    caption('The suggested questions are clickable. The answer comes from the page and streams in under the summary.');
+    await sleep(1200);
+    await panel.click('#rQuestions .ask');
+    await waitDone();
+    await sleep(3500);
+  }
 
   // 3. arXiv PDF
   await site.goto(PAGES.pdf, { waitUntil: 'load' });
@@ -197,6 +214,15 @@ try {
   await summarize('Manager');
   await sleep(4000);
   await ctx.unroute(API_URL_PATTERNS[provider], retryRoute);
+
+  // 5b. History
+  caption('Every summary is saved locally, searchable, and can be reopened. Page text is never stored.');
+  await panel.click('#historyToggle');
+  await sleep(1500);
+  await panel.fill('#historySearch', 'arxiv');
+  await sleep(1500);
+  await panel.click('#historyList li .open');
+  await sleep(2500);
 
   // 6. Benchmark table
   await site.goto(`${base}/results`);
