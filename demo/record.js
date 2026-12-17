@@ -6,7 +6,8 @@
 //   node demo/record.js --mock     no key needed; the API is mocked (to check the pipeline)
 //
 // Options: --model <id> (default: the first model of the first provider with a key),
-//          --out <file> (default demo/tl-dr-for-me-demo.mp4).
+//          --out <file> (default demo/tl-dr-for-me-demo.mp4),
+//          --recompose <dir> rebuild the video from a saved recording (slides and captions only).
 // Needs an ffmpeg with the drawtext and hstack filters: `ffmpeg` on PATH or $FFMPEG.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
@@ -20,9 +21,171 @@ import { MODELS, PROVIDERS } from '../core/models.js';
 // ---------- arguments and keys ----------
 
 const args = process.argv.slice(2);
+const captions = []; // [{ start, end, text }] in seconds from the start of the recording
+let raw; // working directory for this run's recordings and text files
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const MOCK = args.includes('--mock');
 const OUT = path.resolve(flag('--out') || path.join(ROOT, 'demo', 'tl-dr-for-me-demo.mp4'));
+
+// ---------- recording ----------
+
+// Recent papers (2026): Bayesian-LoRA (ICML 2026), DAG-MoE (ICML 2026), the EB-JEPA library.
+const PAGES = {
+  abstract: 'https://arxiv.org/abs/2601.21003',
+  pdf: 'https://arxiv.org/pdf/2606.01062',
+  third: 'https://arxiv.org/abs/2602.03604',
+};
+// Window sizes, set through CDP once the windows exist; the recorded area is each window's
+// inner size, which is measured and used for the crop. Together they fill the 1280-px frame.
+const SITE = { width: 840, height: 860 }; // a normal window: tab strip and toolbar take ~140 px
+const PANEL = { width: 440, height: 800 }; // a popup window: title bar takes ~80 px
+const FRAME = { width: 1280, height: 720 };
+
+// Slides composed around the screen recording: an intro, four feature slides and a call to
+// action. Copy is for viewers deciding whether to install: features and benefits, not test criteria.
+const REPO = 'github.com/swatibansal/tl-dr-for-me-chrome-extension';
+const THEME = { bg: '0x1b1a18', accent: '0x7f8cf0', text: '0xeeeae2', muted: '0x9c978e', white: '0xffffff' };
+const SLIDES = {
+  before: [
+    {
+      type: 'intro',
+      seconds: 7,
+      title: 'tl;dr-for-me',
+      tagline: 'Free, open-source AI summarizer for Chrome',
+      sub: 'Summarize any web page or PDF for the reader you choose, with Claude, GPT or Gemini.',
+      pills: 'Bring your own key   ·   No account   ·   Nothing is sent until you click Summarize',
+    },
+  ],
+  after: [
+    {
+      type: 'feature',
+      seconds: 7,
+      kicker: 'FOR THE READER YOU CHOOSE',
+      title: 'Written for your reader',
+      bullets: [
+        'Six built-in readers: child, college student, professional, junior engineer, manager, skeptic',
+        'Or describe anyone in your own words: "a skeptical CFO", "my grandmother", "a new hire"',
+        'Short, medium or detailed',
+        'In the page\'s own language, or in Hindi, Spanish or French',
+      ],
+    },
+    {
+      type: 'feature',
+      seconds: 7,
+      kicker: 'GROUNDED IN THE PAGE',
+      title: 'Trust what you read',
+      bullets: [
+        'Every key point quotes the page; click "source" and the page scrolls to the passage',
+        'Ask follow-up questions; answers come from the page, not from the open internet',
+        'The same structure every time: title, TL;DR, key points, glossary, questions',
+        'Replies are checked against a strict schema before you see them',
+      ],
+    },
+    {
+      type: 'feature',
+      seconds: 7,
+      kicker: 'WHERE YOU READ',
+      title: 'Works wherever you read',
+      bullets: [
+        'A Chrome side panel that stays open while you read; the summary streams in live',
+        'PDFs too: papers, reports and scans, with text extracted locally',
+        'Right-click "Summarize for…" on any page or selection, or press Alt+Shift+S',
+        'Searchable history, and export as rich text, Markdown, email or PDF',
+      ],
+    },
+    {
+      type: 'feature',
+      seconds: 7,
+      kicker: 'YOUR DATA STAYS YOURS',
+      title: 'Private by design',
+      bullets: [
+        'Your API key stays in the browser and goes only to its own provider',
+        'A blocked-site list: webmail, banking, payments and password managers are never read',
+        'No account, no tracking, no middleman server',
+        'Page text is never stored; history keeps only the summary',
+      ],
+    },
+    {
+      type: 'cta',
+      seconds: 9,
+      title: 'Try it on your next paper',
+      steps: [
+        'Clone the repository and open chrome://extensions',
+        'Turn on Developer mode and choose "Load unpacked"',
+        'Paste a Claude, OpenAI or Gemini key, then click Summarize',
+      ],
+      url: REPO,
+      line: 'Star the repo, open an issue, or add a reader of your own.',
+    },
+  ],
+};
+
+// ---------- slides ----------
+
+const FONT_REGULAR = ['/System/Library/Fonts/Supplemental/Arial.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'].find((f) => fs.existsSync(f));
+const FONT_BOLD = ['/System/Library/Fonts/Supplemental/Arial Bold.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'].find((f) => fs.existsSync(f)) || FONT_REGULAR;
+const LEFT = 150;
+let textFiles = 0;
+
+/** One drawtext filter. Text goes through a file so nothing needs escaping. */
+function text(str, { size, color, x = LEFT, y, bold = false }) {
+  const file = path.join(raw, `text-${textFiles++}.txt`);
+  fs.writeFileSync(file, str);
+  return `drawtext=fontfile='${bold ? FONT_BOLD : FONT_REGULAR}':textfile='${file}':fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}`;
+}
+const box = (x, y, w, h, color) => `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${color}:t=fill`;
+const footer = () => [
+  text(REPO, { size: 18, color: THEME.muted, y: FRAME.height - 64 }),
+  text('tl;dr-for-me', { size: 18, color: THEME.muted, x: `w-text_w-${LEFT}`, y: FRAME.height - 64, bold: true }),
+];
+
+function slideFilters(slide) {
+  const centered = '(w-text_w)/2';
+  if (slide.type === 'intro') {
+    return [
+      text(slide.title, { size: 96, color: THEME.white, x: centered, y: 212, bold: true }),
+      box(`(${FRAME.width}-120)/2`, 338, 120, 5, THEME.accent),
+      text(slide.tagline, { size: 34, color: THEME.text, x: centered, y: 378 }),
+      text(slide.sub, { size: 24, color: THEME.muted, x: centered, y: 436 }),
+      text(slide.pills, { size: 20, color: THEME.muted, x: centered, y: 512 }),
+      ...footer(),
+    ];
+  }
+  if (slide.type === 'cta') {
+    const filters = [text(slide.title, { size: 52, color: THEME.white, y: 128, bold: true }), box(LEFT, 204, 72, 5, THEME.accent)];
+    slide.steps.forEach((step, i) => {
+      const y = 250 + i * 60;
+      filters.push(text(`${i + 1}`, { size: 30, color: THEME.accent, y, bold: true }), text(step, { size: 28, color: THEME.text, x: LEFT + 48, y }));
+    });
+    filters.push(text(slide.url, { size: 36, color: THEME.white, y: 458, bold: true }), text(slide.line, { size: 22, color: THEME.muted, y: 522 }));
+    filters.push(text('tl;dr-for-me', { size: 18, color: THEME.muted, x: `w-text_w-${LEFT}`, y: FRAME.height - 64, bold: true }));
+    return filters;
+  }
+  // feature slide
+  const filters = [
+    box(LEFT, 118, 56, 4, THEME.accent),
+    text(slide.kicker, { size: 18, color: THEME.accent, y: 138, bold: true }),
+    text(slide.title, { size: 50, color: THEME.white, y: 170, bold: true }),
+  ];
+  slide.bullets.forEach((line, i) => {
+    const y = 268 + i * 56;
+    filters.push(box(LEFT, y + 10, 10, 10, THEME.accent), text(line, { size: 26, color: THEME.text, x: LEFT + 32, y }));
+  });
+  filters.push(...footer());
+  return filters;
+}
+
+// ---------- entry ----------
+
+const RECOMPOSE = flag('--recompose');
+if (RECOMPOSE) {
+  // Rebuild the video from a saved recording; slides and captions come from this file.
+  const job = JSON.parse(fs.readFileSync(path.join(RECOMPOSE, 'compose.json'), 'utf8'));
+  captions.push(...job.captions);
+  raw = RECOMPOSE;
+  compose(job);
+  process.exit(0);
+}
 
 loadDotEnv(path.join(ROOT, '.env'));
 const keys = {};
@@ -39,44 +202,7 @@ if (!provider) {
 const model = flag('--model') || MODELS.find((m) => m.provider === provider).id;
 console.log(`provider: ${PROVIDERS[provider].name}, model: ${model}${MOCK ? ' (API mocked)' : ''}`);
 
-// ---------- recording ----------
-
-// Recent papers (2026): Bayesian-LoRA (ICML 2026), DAG-MoE (ICML 2026), the EB-JEPA library.
-const PAGES = {
-  abstract: 'https://arxiv.org/abs/2601.21003',
-  pdf: 'https://arxiv.org/pdf/2606.01062',
-  third: 'https://arxiv.org/abs/2602.03604',
-};
-// Window sizes, set through CDP once the windows exist; the recorded area is each window's
-// inner size, which is measured and used for the crop. Together they fill the 1280-px frame.
-const SITE = { width: 840, height: 860 }; // a normal window: tab strip and toolbar take ~140 px
-const PANEL = { width: 440, height: 800 }; // a popup window: title bar takes ~80 px
-const FRAME = { width: 1280, height: 720 };
-
-// Title cards shown before and after the screen recording. Each line: [text, size, gap-after].
-const INTRO_CARD = [
-  ['tl;dr-for-me', 64, 18],
-  ['A Chrome side panel that summarizes any page or PDF', 30, 8],
-  ['for the reader you choose, with Claude, GPT or Gemini.', 30, 40],
-  ['Streams as it writes  ·  JSON validated against a schema, retried once with the errors', 22, 12],
-  ['PDFs  ·  Clickable sources  ·  Follow-up questions  ·  Any output language', 22, 12],
-  ['Searchable history  ·  Blocked-site list  ·  Right-click menu and shortcut', 22, 12],
-  ['Bring your own key. Nothing leaves the browser until you click Summarize.', 22, 0],
-];
-const OUTRO_CARD = [
-  ['What this recording showed', 44, 28],
-  ['Streaming: the summary rendered while the model was still writing', 24, 10],
-  ['Schema: every reply validated; an invalid reply retried once with the errors', 24, 10],
-  ['PDFs: text extracted locally with pdf.js; scanned PDFs sent as a file', 24, 10],
-  ['Sources: each key point quotes the page and highlights the passage', 24, 10],
-  ['Follow-ups, history, output language, blocked sites, context menu', 24, 10],
-  ['Benchmark: the baseline task set on two models, with success, valid-JSON rate, latency and cost', 24, 36],
-  ['github.com/swatibansal/tl-dr-for-me-chrome-extension', 24, 0],
-];
-const CARD_SECONDS = { intro: 9, outro: 11 };
-const CARD_BG = '0x1b1a18';
-
-const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-demo-'));
+raw = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-demo-'));
 const ext = stageExtension();
 const { server, base } = await startFixtures();
 const ctx = await chromium.launchPersistentContext(path.join(raw, 'profile'), {
@@ -85,7 +211,6 @@ const ctx = await chromium.launchPersistentContext(path.join(raw, 'profile'), {
   recordVideo: { dir: path.join(raw, 'video'), size: FRAME },
   viewport: null,
 });
-const captions = [];
 let t0 = 0;
 const now = () => (Date.now() - t0) / 1000;
 function caption(text) {
@@ -164,13 +289,19 @@ try {
   const summarize = async (persona) => {
     if (persona) await panel.getByRole('radio', { name: persona }).click();
     await panel.click('#go');
-    const s = await waitDone();
+    let s = await waitDone();
+    if (/error|Could not|rejected|usable/i.test(s)) {
+      // a provider hiccup; one more try keeps the take usable
+      await sleep(4000);
+      await panel.click('#go');
+      s = await waitDone();
+    }
     console.log(`   -> ${s}`);
     return s;
   };
 
   // 1. Key
-  caption('Bring your own key: Claude, OpenAI or Gemini. The key stays in the browser.');
+  caption('Add your own Claude, OpenAI or Gemini key once. It stays in your browser.');
   await sleep(1500);
   await panel.fill(`#key-${provider}`, keys[provider]);
   await sleep(600);
@@ -187,20 +318,20 @@ try {
 
   // 2. arXiv abstract, streaming
   await site.goto(PAGES.abstract, { waitUntil: 'domcontentloaded' });
-  caption('A 2026 arXiv paper on LoRA fine-tuning, summarized for a child. The summary streams in as the model writes it.');
+  caption('Open any article and pick a reader. Here, a 2026 LoRA paper explained to a child. It streams in as it is written.');
   await sleep(1500);
   await summarize('Child');
   await sleep(3000);
 
   if (await panel.isVisible('#rPoints li .source')) {
-    caption('Every key point carries a quote from the page. Click "source" and the page scrolls to the passage and highlights it.');
+    caption('Every key point quotes the page. Click "source" and the page scrolls to the passage and highlights it.');
     await sleep(1200);
     await panel.click('#rPoints li .source');
     await sleep(3500);
   }
 
   if (await panel.isVisible('#rQuestions .ask')) {
-    caption('The suggested questions are clickable. The answer comes from the page and streams in under the summary.');
+    caption('Curious? Click a suggested question. The answer comes from the page itself.');
     await sleep(1200);
     await panel.click('#rQuestions .ask');
     await sleep(600);
@@ -213,7 +344,7 @@ try {
   // 3. arXiv PDF
   await site.goto(PAGES.pdf, { waitUntil: 'load' });
   await sleep(2500);
-  caption('A Mixture-of-Experts paper as a PDF: its text is extracted locally with pdf.js, then summarized for a junior engineer.');
+  caption('PDFs work too. This Mixture-of-Experts paper is read locally and summarized for a junior engineer.');
   await sleep(1200);
   await summarize('Junior engineer');
   await sleep(3500);
@@ -221,41 +352,31 @@ try {
   // 4. A third paper with a custom reader
   await site.goto(PAGES.third, { waitUntil: 'domcontentloaded' });
   await sleep(1200);
-  caption('A JEPA world-model paper for a reader you describe yourself: a skeptical CFO.');
+  caption('Describe any reader and pick a language. A JEPA world-model paper for a skeptical CFO, in Hindi.');
   await panel.fill('#customInput', 'a skeptical CFO');
   await sleep(600);
   await panel.click('#customForm button[type=submit]');
   await sleep(600);
+  await panel.selectOption('#language', 'hi');
+  await sleep(600);
   await summarize();
-  await sleep(3500);
+  await sleep(4500);
+  await panel.selectOption('#language', 'auto');
 
-  // 5. Validation and retry, with a simulated invalid first reply
-  let calls = 0;
-  const retryRoute = (route) => {
-    calls += 1;
-    const reply = calls === 1 ? { ...VALID_SUMMARY, title: 'Reply with one key point', key_points: ['only one point'] } : VALID_SUMMARY;
-    return route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sseBody(provider, JSON.stringify(reply)) });
-  };
-  await ctx.route(API_URL_PATTERNS[provider], retryRoute);
-  caption('Every reply must match a JSON schema. Here the first reply is invalid (simulated), so it is retried once with the validation errors.');
-  await sleep(1500);
-  await summarize('Manager');
-  await sleep(4000);
-  await ctx.unroute(API_URL_PATTERNS[provider], retryRoute);
-
-  // 5b. History
-  caption('Every summary is saved locally, searchable, and can be reopened. Page text is never stored.');
+  // 5. History
+  caption('Every summary is saved on your computer. Search it, reopen it, export it.');
   await panel.click('#historyToggle');
   await sleep(1500);
   await panel.fill('#historySearch', 'Bayesian'); // reopens the real LoRA summary, not the simulated one
   await sleep(1500);
+  if (!(await panel.isVisible('#historyList li .open'))) {
+    await panel.fill('#historySearch', ''); // mock replies never mention it; open the newest entry instead
+    await sleep(800);
+  }
   await panel.click('#historyList li .open');
   await sleep(2500);
 
-  // 6. Benchmark table
-  await site.goto(`${base}/results`);
-  caption('Benchmark: the baseline task set on two models, from npm run eval. Results are in the README.');
-  await sleep(5000);
+  await sleep(1500);
   captions.at(-1).end = now();
 
   const siteVideo = site.video();
@@ -263,7 +384,10 @@ try {
   await panel.close();
   await site.close();
   await ctx.close();
-  compose(await siteVideo.path(), await panelVideo.path(), panelDelay, boxes);
+  const job = { sitePath: await siteVideo.path(), panelPath: await panelVideo.path(), panelDelay, boxes, captions };
+  fs.writeFileSync(path.join(raw, 'compose.json'), JSON.stringify(job, null, 2));
+  console.log(`recording saved in ${raw} (re-run with --recompose ${raw} to change slides or captions without new API calls)`);
+  compose(job);
 } catch (err) {
   console.error(err);
   process.exitCode = 1;
@@ -275,21 +399,7 @@ try {
 
 // ---------- composition ----------
 
-/** A drawtext chain that centres `lines` vertically on the frame. Text goes through files, so no escaping. */
-function cardFilters(lines, prefix, font) {
-  const lineHeight = (size) => Math.round(size * 1.25);
-  const total = lines.reduce((sum, [, size, gap]) => sum + lineHeight(size) + gap, 0);
-  let y = Math.round((FRAME.height - total) / 2);
-  return lines.map(([text, size, gap], i) => {
-    const file = path.join(raw, `${prefix}-${i}.txt`);
-    fs.writeFileSync(file, text);
-    const filter = `drawtext=fontfile=${font}:textfile=${file}:fontsize=${size}:fontcolor=${i === 0 ? '0xffffff' : '0xd8d4cc'}:x=(w-text_w)/2:y=${y}`;
-    y += lineHeight(size) + gap;
-    return filter;
-  });
-}
-
-function compose(sitePath, panelPath, panelDelay, boxes) {
+function compose({ sitePath, panelPath, panelDelay, boxes }) {
   const ffmpeg = process.env.FFMPEG || 'ffmpeg';
   const font = ['/System/Library/Fonts/Supplemental/Arial.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'].find((f) => fs.existsSync(f));
   // Playwright pads each page's frames to the frame size at the top-left; crop each back to its own width.
@@ -301,10 +411,12 @@ function compose(sitePath, panelPath, panelDelay, boxes) {
     `[0:v]crop=${siteW}:${h}:0:0[a]`,
     `[1:v]crop=${panelW}:${h}:0:0,tpad=start_duration=${panelDelay.toFixed(2)}:start_mode=clone[b]`,
     `[a][b]hstack=inputs=2:shortest=1,pad=${FRAME.width}:${FRAME.height}:(ow-iw)/2:(oh-ih)/2:color=#202020[v0]`,
-    // Title cards: a plain background with centred text, before and after the recording.
-    `color=c=${CARD_BG}:s=${FRAME.width}x${FRAME.height}:d=${CARD_SECONDS.intro}:r=25,${cardFilters(INTRO_CARD, 'intro', font).join(',')}[intro]`,
-    `color=c=${CARD_BG}:s=${FRAME.width}x${FRAME.height}:d=${CARD_SECONDS.outro}:r=25,${cardFilters(OUTRO_CARD, 'outro', font).join(',')}[outro]`,
   ];
+  // Slides: a plain background with text, before and after the recording.
+  const slide = (label, sl) => `color=c=${THEME.bg}:s=${FRAME.width}x${FRAME.height}:d=${sl.seconds}:r=25,${slideFilters(sl).join(',')}[${label}]`;
+  const before = SLIDES.before.map((sl, i) => slide(`before${i}`, sl));
+  const after = SLIDES.after.map((sl, i) => slide(`after${i}`, sl));
+  filters.push(...before, ...after);
   let last = 'v0';
   captions.forEach((c, i) => {
     const file = path.join(raw, `caption-${i}.txt`);
@@ -315,7 +427,8 @@ function compose(sitePath, panelPath, panelDelay, boxes) {
     );
     last = next;
   });
-  filters.push(`[${last}]fps=25,format=yuv420p[main]`, '[intro][main][outro]concat=n=3:v=1:a=0[out]');
+  const order = [...SLIDES.before.map((_, i) => `[before${i}]`), '[main]', ...SLIDES.after.map((_, i) => `[after${i}]`)];
+  filters.push(`[${last}]fps=25,format=yuv420p[main]`, `${order.join('')}concat=n=${order.length}:v=1:a=0[out]`);
   last = 'out';
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   execFileSync(
@@ -324,7 +437,8 @@ function compose(sitePath, panelPath, panelDelay, boxes) {
     { stdio: ['ignore', 'ignore', 'inherit'] },
   );
   const mb = (fs.statSync(OUT).size / 1048576).toFixed(1);
-  console.log(`\nwrote ${OUT} (${mb} MB, ${now().toFixed(0)} s)`);
+  const recorded = captions.length ? captions.at(-1).end ?? captions.at(-1).start : 0;
+  console.log(`\nwrote ${OUT} (${mb} MB; recording ${recorded.toFixed(0)} s plus slides)`);
 }
 
 function loadDotEnv(file) {

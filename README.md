@@ -176,16 +176,20 @@ pages. It opens a browser window while it runs.
 
 ## Demo video
 
-`demo/tl-dr-for-me-demo.mp4` shows the extension on an arXiv abstract, the same paper as a
-PDF, and a Wikipedia article, with streaming, a custom reader, the validation-and-retry path
-(with a simulated invalid reply) and the benchmark table. It is recorded by `npm run demo`,
-which drives the extension in Chromium against the real pages and composes the two recordings
-side by side with captions. The side panel appears in a window next to the page because
-automation cannot open Chrome's real side panel; the code that runs is the same.
+`demo/tl-dr-for-me-demo.mp4` (about 90 seconds) opens with a title slide, then shows the
+extension on three 2026 arXiv papers with live Gemini output: a LoRA paper summarized for a child
+as it streams in, a source click that highlights the quoted passage, a follow-up question
+answered from the page, a Mixture-of-Experts paper as a PDF, a JEPA paper for a custom reader in
+Hindi, and the history view. Four feature slides and a call to action with the repository close
+it. It is recorded by `npm run demo`, which drives the extension in Chromium against the real
+pages and composes the page and panel side by side with captions; the side panel appears in a
+window next to the page because automation cannot open Chrome's real side panel, and the saved
+key's last characters are masked.
 
-Recording needs an API key in `.env` (for example `GEMINI_API_KEY=...`) and an `ffmpeg` with
-the `drawtext` and `hstack` filters (`ffmpeg` on `PATH`, or set `FFMPEG`). `npm run demo --
---mock` records with the API mocked, to check the pipeline without a key.
+Recording needs an API key in `.env` (for example `GEMINI_API_KEY=...`) and an `ffmpeg` with the
+`drawtext`, `hstack` and `concat` filters (`ffmpeg` on `PATH`, or set `FFMPEG`). `npm run demo --
+--mock` records with the API mocked, and `npm run demo -- --recompose <dir>` rebuilds the video
+from a saved recording when only slides or captions change.
 
 ## Privacy and security
 
