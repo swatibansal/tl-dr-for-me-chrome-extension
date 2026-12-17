@@ -35,6 +35,15 @@
         <span class="hint">You allowed this extension to read any site you summarize.</span>
         <button id="revoke" type="button">Remove site access</button>
       </div>
+      <div class="field blocked">
+        <label for="blockedSites">Blocked sites, one per line. These are never read.</label>
+        <textarea id="blockedSites" rows="5" spellcheck="false" autocomplete="off"></textarea>
+        <div class="row">
+          <button id="saveBlocked" type="button">Save list</button>
+          <button id="resetBlocked" type="button">Reset to defaults</button>
+          <span id="blockedStatus" class="hint" role="status"></span>
+        </div>
+      </div>
     </section>
 
     <main>

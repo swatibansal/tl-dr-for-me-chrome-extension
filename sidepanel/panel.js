@@ -5,6 +5,7 @@ import { friendlyError } from '../core/llm.js';
 import { truncatePage } from '../core/prompt.js';
 import { toMarkdown, toPlainText, toHtml, toMailto, safeFilename } from '../core/export.js';
 import { PDF_LIMITS, extractPdfText, checkPdfLimits, fileNameFromUrl, base64ToBytes } from '../core/pdf.js';
+import { DEFAULT_BLOCKED_SITES, normalizeSite, isBlocked } from '../core/blocklist.js';
 
 const $ = (id) => document.getElementById(id);
 const MIN_PAGE_CHARS = 200;
@@ -19,6 +20,7 @@ const state = {
   length: 'medium',
   personaId: 'professional',
   custom: [], // free-text descriptions of user-defined readers
+  blockedSites: [...DEFAULT_BLOCKED_SITES], // hostnames the extension never reads
   controller: null, // AbortController while a request is running
   last: null, // { summary, meta } of the most recent valid summary
 };
@@ -26,7 +28,7 @@ const state = {
 init();
 
 async function init() {
-  const saved = await chrome.storage.local.get(['keys', 'apiKey', 'rememberKeys', 'model', 'length', 'personaId', 'custom']);
+  const saved = await chrome.storage.local.get(['keys', 'apiKey', 'rememberKeys', 'model', 'length', 'personaId', 'custom', 'blockedSites']);
   const onDisk = saved.keys && typeof saved.keys === 'object' ? saved.keys : {};
   if (saved.apiKey && !onDisk.anthropic) onDisk.anthropic = saved.apiKey; // v1.0 stored one Claude key here
   // Keys already saved on disk by an earlier version stay there until the user decides otherwise.
@@ -43,6 +45,7 @@ async function init() {
   state.custom = Array.isArray(saved.custom) ? saved.custom : [];
   state.personaId = saved.personaId || 'professional';
   if (!findPersona(state.personaId)) state.personaId = 'professional';
+  if (Array.isArray(saved.blockedSites)) state.blockedSites = saved.blockedSites;
 
   renderKeyFields();
   renderModels();
@@ -59,6 +62,14 @@ async function init() {
     renderRememberHint();
   });
   $('revoke').addEventListener('click', revokeSiteAccess);
+  renderBlockedSites();
+  $('saveBlocked').addEventListener('click', saveBlockedSites);
+  $('resetBlocked').addEventListener('click', () => {
+    state.blockedSites = [...DEFAULT_BLOCKED_SITES];
+    persist({ blockedSites: state.blockedSites });
+    renderBlockedSites();
+    $('blockedStatus').textContent = 'Reset to the default list.';
+  });
   $('remember').checked = state.remember;
   renderRememberHint();
   refreshSiteAccess();
@@ -202,6 +213,26 @@ async function saveKeys(e) {
   if (n) setTimeout(() => toggleSettings(false), 900);
 }
 
+// ---------- blocked sites ----------
+
+function renderBlockedSites() {
+  $('blockedSites').value = state.blockedSites.join('\n');
+}
+
+function saveBlockedSites() {
+  const lines = $('blockedSites').value.split(/\r?\n/);
+  const sites = [...new Set(lines.map(normalizeSite).filter(Boolean))];
+  const rejected = lines.filter((l) => l.trim() && !normalizeSite(l));
+  state.blockedSites = sites;
+  persist({ blockedSites: sites });
+  renderBlockedSites();
+  $('blockedStatus').textContent = rejected.length
+    ? `Saved ${sites.length} sites. Ignored: ${rejected.map((l) => l.trim()).join(', ')}.`
+    : `Saved ${sites.length} site${sites.length === 1 ? '' : 's'}.`;
+}
+
+const BLOCKED_MESSAGE = 'This site is on your blocked list, so nothing was read. Manage the list in Settings.';
+
 // ---------- site access ----------
 
 async function refreshSiteAccess() {
@@ -291,11 +322,14 @@ class AccessError extends Error {}
 class UnsupportedPageError extends Error {}
 class PdfError extends Error {}
 
-async function extractPage() {
+async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || tab.id == null) throw new UnsupportedPageError();
   if (tab.url && !/^https?:/i.test(tab.url)) throw new UnsupportedPageError();
+  return tab;
+}
 
+async function extractPage(tab) {
   let results;
   try {
     results = await chrome.scripting.executeScript({
@@ -406,7 +440,17 @@ async function run() {
   setStatus('Reading the page…');
 
   try {
-    const extracted = await extractPage();
+    const tab = await activeTab();
+    // Without host permission the URL is unknown here; it is checked again after extraction.
+    if (isBlocked(tab.url, state.blockedSites)) {
+      setStatus(BLOCKED_MESSAGE, true);
+      return;
+    }
+    const extracted = await extractPage(tab);
+    if (isBlocked(extracted.url, state.blockedSites)) {
+      setStatus(BLOCKED_MESSAGE, true);
+      return;
+    }
     let page;
     let what;
     if (extracted.contentType === 'application/pdf') {
