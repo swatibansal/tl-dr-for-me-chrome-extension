@@ -4,7 +4,7 @@
 // The value of this expression is returned to the panel.
 (() => {
   const NAME = 'tldr-for-me-source';
-  const quote = String(window.__personaSummarizerQuote || '');
+  const quote = String(window.__tldrForMeQuote || '');
   const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TEXTAREA|SVG)$/;
 
   const nodes = [];

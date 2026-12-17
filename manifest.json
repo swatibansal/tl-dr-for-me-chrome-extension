@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "tl;dr-for-me",
   "version": "1.4.1",
-  "description": "Summarize any page with Claude, GPT or Gemini for the reader you choose: a child, a student, a manager, or anyone you describe.",
+  "description": "Summarize any page or PDF with Claude, GPT or Gemini for the reader you choose: a child, a student, a manager, or anyone you describe.",
+  "homepage_url": "https://github.com/swatibansal/tl-dr-for-me-chrome-extension",
   "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",

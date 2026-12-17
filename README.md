@@ -1,8 +1,11 @@
 # tl;dr-for-me
 
-A Chrome extension that summarizes the page or PDF you are on with Claude, GPT or Gemini, written for the
-reader you choose: a child, a college student, a professional, a junior engineer, a manager, a
-skeptic, or anyone you describe in your own words.
+A Chrome extension that summarizes the page or PDF you are on with Claude, GPT or Gemini,
+written for the reader you choose: a child, a college student, a professional, a junior
+engineer, a manager, a skeptic, or anyone you describe in your own words. Bring your own API
+key; there is no account, no tracking and no server in between.
+
+[Watch the three-minute demo](demo/tl-dr-for-me-demo-v2.mp4) or jump to [Install](#install).
 
 - Works from Chrome's side panel, so it stays open while you read. Open it from the toolbar
   icon, the keyboard shortcut (Alt+Shift+S; Option+Shift+S on a Mac), or right-click a page
@@ -30,12 +33,17 @@ skeptic, or anyone you describe in your own words.
 
 ## Install
 
-1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and choose this folder.
-3. Click the extension's toolbar icon to open the side panel.
-4. Open **Settings**, paste at least one API key (Claude, OpenAI or Gemini), and save.
+The extension is not yet on the Chrome Web Store; load it unpacked:
 
-Requires Chrome 116 or later. No build step.
+1. Get the code: `git clone https://github.com/swatibansal/tl-dr-for-me-chrome-extension.git`
+   (or download the ZIP from GitHub and unpack it).
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the folder you just cloned.
+4. Click the extension's toolbar icon to open the side panel.
+5. Open **Settings**, paste at least one API key (Claude, OpenAI or Gemini), and save.
+
+Requires Chrome 116 or later. No build step and no dependencies to install; `npm install` is
+only needed for the test, benchmark and demo tooling (see [Development](#development)).
 
 ## Use
 
@@ -155,7 +163,23 @@ How to read the columns:
 - **First token**: time until the first streamed text arrived.
 - **Cost per summary**: tokens used (including any retry) priced from `core/models.js`.
 
-## Tests
+## Development
+
+Node 20 or later. `npm install` fetches the one development dependency (Playwright, for the
+browser suite and the demo recorder). The extension itself has no build step.
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | unit tests, API mocked |
+| `npm run e2e` | the extension in a real Chromium, API mocked |
+| `npm run eval` | the benchmark against real models (needs keys, see [Benchmark](#benchmark)) |
+| `npm run demo` | records the demo video (needs a key and `ffmpeg`, see [Demo video](#demo-video)) |
+| `npm run package` | zips the extension for the Chrome Web Store |
+
+Keys for the benchmark and the demo come from the environment or a `.env` file in the project
+root; copy `.env.example` to start. `.env` is gitignored.
+
+### Tests
 
 ```
 npm test
@@ -167,7 +191,7 @@ model), key-based model selection, cost calculation, exports, and a full benchma
 against a mocked API.
 
 ```
-npm install && npm run e2e
+npm run e2e
 ```
 
 The end-to-end run loads the unpacked extension in a real Chromium (the one bundled with
@@ -180,33 +204,30 @@ pages. It opens a browser window while it runs.
 
 ## Demo video
 
-`demo/tl-dr-for-me-demo-v2.mp4` (about three minutes, narrated) is a feature tour for viewers deciding
-whether to install. After a title slide, the recording walks through ten chapters with live
-Gemini output on three 2026 arXiv papers: opening the panel (toolbar icon, Alt+Shift+S or the
-right-click menu), adding a key and picking a model, "Summarize for → Child" from the
-right-click menu on a LoRA paper as the summary streams in, a source click that highlights
-the quoted passage, a follow-up question answered from the page, the export row with the
-PDF view, a Mixture-of-Experts paper as a PDF summarized in detail for a junior engineer, a
-JEPA paper for a custom reader in Hindi, a bank site refused by the blocked list, and the
-history view. Four feature slides and a call to action with the repository close it.
+[`demo/tl-dr-for-me-demo-v2.mp4`](demo/tl-dr-for-me-demo-v2.mp4) is a narrated three-minute
+feature tour recorded with live Gemini output on three 2026 arXiv papers. Ten chapters: opening
+the panel (toolbar icon, Alt+Shift+S or the right-click menu), adding a key and picking a model,
+"Summarize for → Child" from the right-click menu on a LoRA paper as the summary streams in, a
+source click that highlights the quoted passage, a follow-up question answered from the page,
+the export row and the PDF view, a Mixture-of-Experts paper as a PDF summarized in detail for a
+junior engineer, a JEPA paper for a custom reader in Hindi, a bank site refused by the blocked
+list, and the history view. Feature slides and a call to action close it.
 
-A narrator reads each caption and slide. The lines are synthesized before recording with
-Gemini's speech model (Gemini 3.8 Flash Lite TTS, voice Kore, falling back to the larger speech models when the free tier's daily quota runs out) using the same key, or with
-macOS `say` when there is no Gemini key; each step is held until its line has been spoken.
-`npm run demo -- --silent` records without narration.
+`npm run demo` records it: the script drives the extension in Chromium against the real pages,
+composes the page and the panel side by side with chapter labels and captions, and adds a
+narrator who reads each caption and slide. Narration is synthesized with Gemini's speech model
+(voice Kore) using the same key, or with macOS `say` when there is no Gemini key; each step is
+held until its line has been spoken. Two things are drawn into the page rather than captured,
+because a recording of Chromium shows page content only: the right-click menu (its entries are
+the extension's real menu items) and the keyboard-shortcut hint. The side panel appears in a
+window next to the page because automation cannot open Chrome's real side panel, and the saved
+key's last characters are masked.
 
-It is recorded by `npm run demo`, which drives the extension in Chromium against the real
-pages and composes the page and panel side by side with chapter labels and captions. Two
-things are drawn into the page rather than captured, because a recording of Chromium shows
-page content only: the right-click menu (its entries are the extension's real menu items)
-and the keyboard-shortcut hint. The side panel appears in a window next to the page because
-automation cannot open Chrome's real side panel, and the saved key's last characters are
-masked.
-
-Recording needs an API key in `.env` (for example `GEMINI_API_KEY=...`) and an `ffmpeg` with the
-`drawtext`, `hstack` and `concat` filters (`ffmpeg` on `PATH`, or set `FFMPEG`). `npm run demo --
---mock` records with the API mocked, and `npm run demo -- --recompose <dir>` rebuilds the video
-from a saved recording when only slides or captions change.
+Recording needs a key in `.env` (for example `GEMINI_API_KEY=...`) and an `ffmpeg` with the
+`drawtext`, `hstack` and `concat` filters (`ffmpeg` on `PATH`, or set `FFMPEG`). Options:
+`--mock` records with the API mocked, `--silent` records without narration, and
+`--recompose <dir>` rebuilds the video from a saved recording when only slides or captions
+change.
 
 ## Privacy and security
 
@@ -266,9 +287,10 @@ extension needs. Before listing it on the Chrome Web Store:
 
 Slides, Notion and Google Docs export, comparing two readers side by side, OCR for scanned PDFs
 on the local side, YouTube transcripts, and Chrome's built-in on-device model as a free default.
+Issues and pull requests are welcome; a new reader is a single entry in `core/personas.js`.
 
 ## Credits
 
 Article extraction uses [Readability.js](https://github.com/mozilla/readability) by Mozilla
 (Apache 2.0), and PDF text extraction uses [pdf.js](https://github.com/mozilla/pdf.js) 4.10.38
-by Mozilla (Apache 2.0). Both are vendored in `vendor/`.
+by Mozilla (Apache 2.0). Both are vendored in `vendor/` with their license notices.

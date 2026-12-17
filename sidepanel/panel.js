@@ -843,7 +843,7 @@ async function showSourceOnPage(quote) {
     return;
   }
   try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (q) => { window.__personaSummarizerQuote = q; }, args: [quote] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (q) => { window.__tldrForMeQuote = q; }, args: [quote] });
     const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/find-passage.js', 'content/highlight.js'] });
     const out = res && res.result;
     setStatus(out && out.found ? (out.mode === 'exact' ? 'Passage highlighted on the page.' : 'Highlighted the start of the passage on the page.') : 'That passage was not found on the page; the quote is shown here instead.');

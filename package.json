@@ -3,7 +3,15 @@
   "version": "1.4.1",
   "private": true,
   "type": "module",
-  "description": "Chrome extension that summarizes the current page with Claude, GPT or Gemini for a chosen reader.",
+  "description": "Chrome extension that summarizes the current page or PDF with Claude, GPT or Gemini for a chosen reader.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/swatibansal/tl-dr-for-me-chrome-extension.git"
+  },
+  "homepage": "https://github.com/swatibansal/tl-dr-for-me-chrome-extension#readme",
+  "bugs": {
+    "url": "https://github.com/swatibansal/tl-dr-for-me-chrome-extension/issues"
+  },
   "engines": {
     "node": ">=20"
   },
