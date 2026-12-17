@@ -12,40 +12,8 @@ import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { startFixtures } from './fixtures.js';
-
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const VALID = {
-  title: 'Consumer lag explained',
-  tldr: 'Lag shows whether consumers keep up with producers.',
-  key_points: ['Lag is a gap between offsets.', 'Watch the trend.', 'Rebalances pause work.'],
-  glossary: [{ term: 'Offset', definition: 'Position of a message in a partition.' }],
-  questions: ['How do I alert on lag?'],
-};
-
-function sse(text) {
-  const events = [
-    { type: 'message_start', message: { usage: { input_tokens: 900, output_tokens: 1 } } },
-    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-  ];
-  for (let i = 0; i < text.length; i += 9) events.push({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: text.slice(i, i + 9) } });
-  events.push({ type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 120 } }, { type: 'message_stop' });
-  return events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
-}
-
-/** Copy the extension to a temp dir with all-sites host permission (no toolbar click in automation). */
-function stageExtension() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-ext-'));
-  for (const entry of ['manifest.json', 'background.js', 'core', 'content', 'sidepanel', 'export', 'vendor', 'icons']) {
-    fs.cpSync(path.join(ROOT, entry), path.join(dir, entry), { recursive: true });
-  }
-  const manifestPath = path.join(dir, 'manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  manifest.host_permissions.push('http://*/*', 'https://*/*');
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-  return dir;
-}
+import { stageExtension, extensionWorker, sseBody, VALID_SUMMARY as VALID } from './stage.js';
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -63,8 +31,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
 });
 try {
   await ctx.addInitScript(() => { window.print = () => { window.__printed = true; }; });
-  let [sw] = ctx.serviceWorkers();
-  if (!sw) sw = await ctx.waitForEvent('serviceworker');
+  const sw = await extensionWorker(ctx);
   const extId = new URL(sw.url()).host;
 
   const apiCalls = [];
@@ -73,7 +40,7 @@ try {
     apiCalls.push({ headers: route.request().headers(), body });
     // First reply breaks the schema so the retry path is exercised; the second is valid.
     const reply = apiCalls.length === 1 ? { ...VALID, key_points: ['only one'] } : VALID;
-    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse(JSON.stringify(reply)) });
+    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sseBody('anthropic', JSON.stringify(reply)) });
   });
 
   const site = ctx.pages()[0] || (await ctx.newPage());

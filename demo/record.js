@@ -1,0 +1,265 @@
+// Records the demo video: the extension running in Chromium against real arXiv and Wikipedia
+// pages, with the side panel shown in a window beside the page (automation cannot open
+// Chrome's real side panel). Two page recordings are composed side by side with captions.
+//
+//   node demo/record.js            real model calls; the key comes from .env or the environment
+//   node demo/record.js --mock     no key needed; the API is mocked (to check the pipeline)
+//
+// Options: --model <id> (default: the first model of the first provider with a key),
+//          --out <file> (default demo/persona-summarizer-demo.mp4).
+// Needs an ffmpeg with the drawtext and hstack filters: `ffmpeg` on PATH or $FFMPEG.
+import { chromium } from 'playwright-core';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startFixtures } from '../e2e/fixtures.js';
+import { ROOT, stageExtension, extensionWorker, sseBody, VALID_SUMMARY, API_URL_PATTERNS } from '../e2e/stage.js';
+import { MODELS, PROVIDERS } from '../core/models.js';
+
+// ---------- arguments and keys ----------
+
+const args = process.argv.slice(2);
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const MOCK = args.includes('--mock');
+const OUT = path.resolve(flag('--out') || path.join(ROOT, 'demo', 'persona-summarizer-demo.mp4'));
+
+loadDotEnv(path.join(ROOT, '.env'));
+const keys = {};
+for (const [id, p] of Object.entries(PROVIDERS)) {
+  const v = p.envVars.map((e) => process.env[e]).find(Boolean);
+  if (v) keys[id] = v;
+}
+if (MOCK) keys.google ||= 'AIza-demo-key';
+const provider = Object.keys(keys)[0];
+if (!provider) {
+  console.error('No API key found. Put GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY in .env, or run with --mock.');
+  process.exit(1);
+}
+const model = flag('--model') || MODELS.find((m) => m.provider === provider).id;
+console.log(`provider: ${PROVIDERS[provider].name}, model: ${model}${MOCK ? ' (API mocked)' : ''}`);
+
+// ---------- recording ----------
+
+const PAGES = {
+  abstract: 'https://arxiv.org/abs/1706.03762',
+  pdf: 'https://arxiv.org/pdf/1706.03762',
+  wikipedia: 'https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)',
+};
+// Window sizes, set through CDP once the windows exist; the recorded area is each window's
+// inner size, which is measured and used for the crop. Together they fill the 1280-px frame.
+const SITE = { width: 840, height: 860 }; // a normal window: tab strip and toolbar take ~140 px
+const PANEL = { width: 440, height: 800 }; // a popup window: title bar takes ~80 px
+const FRAME = { width: 1280, height: 720 };
+
+const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-demo-'));
+const ext = stageExtension();
+const { server, base } = await startFixtures();
+const ctx = await chromium.launchPersistentContext(path.join(raw, 'profile'), {
+  headless: false,
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, `--window-size=${SITE.width + 20},${SITE.height + 90}`],
+  recordVideo: { dir: path.join(raw, 'video'), size: FRAME },
+  viewport: null,
+});
+const captions = [];
+let t0 = 0;
+const now = () => (Date.now() - t0) / 1000;
+function caption(text) {
+  if (captions.length) captions.at(-1).end = now();
+  captions.push({ start: now(), end: null, text });
+  console.log(`${now().toFixed(1)}s  ${text}`);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+try {
+  const sw = await extensionWorker(ctx);
+  const extId = new URL(sw.url()).host;
+
+  if (MOCK) {
+    for (const [id, pattern] of Object.entries(API_URL_PATTERNS)) {
+      await ctx.route(pattern, (route) =>
+        route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sseBody(id, JSON.stringify(VALID_SUMMARY)) }),
+      );
+    }
+  }
+
+  // Recording starts when a page is created. Open the two pages back to back right after t0
+  // so captions and both videos share one clock; the panel's small delay is padded out later.
+  const initial = ctx.pages();
+  t0 = Date.now();
+  const site = await ctx.newPage();
+  for (const p of initial) await p.close();
+  const panelPromise = ctx.waitForEvent('page');
+  panelPromise.catch(() => {}); // reported through the await below, not as an unhandled rejection
+  await sw.evaluate(({ url, width, height }) => chrome.windows.create({ url, type: 'popup', width, height, left: 900, top: 40 }), {
+    url: `chrome-extension://${extId}/sidepanel/panel.html`,
+    width: PANEL.width,
+    height: PANEL.height,
+  });
+  const panel = await panelPromise;
+  const panelDelay = now();
+  await panel.waitForLoadState('load');
+  const inner = (p) => p.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  // Chromium does not reliably honour --window-size or windows.create sizes; set bounds directly.
+  const setBounds = async (page, bounds) => {
+    const cdp = await ctx.newCDPSession(page);
+    const { windowId } = await cdp.send('Browser.getWindowForTarget');
+    await cdp.send('Browser.setWindowBounds', { windowId, bounds });
+    await cdp.detach();
+  };
+  await setBounds(site, { left: 20, top: 40, ...SITE });
+  await setBounds(panel, { left: 20 + SITE.width + 20, top: 40, ...PANEL });
+  await sleep(600);
+  const boxes = { site: await inner(site), panel: await inner(panel) };
+  console.log('recorded areas:', JSON.stringify(boxes));
+
+  // The real side panel summarizes the active tab of its own window; this panel lives in a
+  // separate window, so point it at the window that holds the article.
+  await site.goto('about:blank');
+  const siteWindowId = await sw.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, windowType: 'normal' });
+    return tab.windowId;
+  });
+  await panel.evaluate((windowId) => {
+    const original = chrome.tabs.query.bind(chrome.tabs);
+    chrome.tabs.query = () => original({ active: true, windowId });
+  }, siteWindowId);
+
+  const status = () => panel.textContent('#status');
+  const waitDone = async (ms = 150_000) => {
+    const start = Date.now();
+    while (Date.now() - start < ms) {
+      const s = await status();
+      if (/Done|not enough|cannot|rejected|error|too large|Could not|Stopped/i.test(s)) return s;
+      await sleep(150);
+    }
+    return status();
+  };
+  const summarize = async (persona) => {
+    if (persona) await panel.getByRole('radio', { name: persona }).click();
+    await panel.click('#go');
+    const s = await waitDone();
+    console.log(`   -> ${s}`);
+    return s;
+  };
+
+  // 1. Key
+  caption('Bring your own key: Claude, OpenAI or Gemini. The key stays in the browser.');
+  await sleep(1500);
+  await panel.fill(`#key-${provider}`, keys[provider]);
+  await sleep(600);
+  await panel.click('#keysForm button[type=submit]');
+  await sleep(1600);
+  await panel.selectOption('#model', model);
+
+  // 2. arXiv abstract, streaming
+  await site.goto(PAGES.abstract, { waitUntil: 'domcontentloaded' });
+  caption('An arXiv abstract, summarized for a child. The summary streams in as the model writes it.');
+  await sleep(1500);
+  await summarize('Child');
+  await sleep(3500);
+
+  // 3. arXiv PDF
+  await site.goto(PAGES.pdf, { waitUntil: 'load' });
+  await sleep(2500);
+  caption('The same paper as a PDF: its text is extracted locally with pdf.js, then summarized for a junior engineer.');
+  await sleep(1200);
+  await summarize('Junior engineer');
+  await sleep(3500);
+
+  // 4. Wikipedia with a custom reader (skipped if Wikipedia blocks automated traffic)
+  await site.goto(PAGES.wikipedia, { waitUntil: 'domcontentloaded' });
+  await sleep(1200);
+  await site.getByText('Maybe later').first().click({ timeout: 1500 }).catch(() => {}); // fundraising banner
+  const wikiOk = !/too many requests|error/i.test(await site.title());
+  if (wikiOk) {
+    caption('A Wikipedia article for a reader you describe yourself: a skeptical CFO.');
+    await panel.fill('#customInput', 'a skeptical CFO');
+    await sleep(600);
+    await panel.click('#customForm button[type=submit]');
+    await sleep(600);
+    await summarize();
+    await sleep(3500);
+  } else {
+    console.log('   Wikipedia refused the automated browser; skipping that segment.');
+  }
+
+  // 5. Validation and retry, with a simulated invalid first reply
+  let calls = 0;
+  const retryRoute = (route) => {
+    calls += 1;
+    const reply = calls === 1 ? { ...VALID_SUMMARY, title: 'Reply with one key point', key_points: ['only one point'] } : VALID_SUMMARY;
+    return route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sseBody(provider, JSON.stringify(reply)) });
+  };
+  await ctx.route(API_URL_PATTERNS[provider], retryRoute);
+  caption('Every reply must match a JSON schema. Here the first reply is invalid (simulated), so it is retried once with the validation errors.');
+  await sleep(1500);
+  await summarize('Manager');
+  await sleep(4000);
+  await ctx.unroute(API_URL_PATTERNS[provider], retryRoute);
+
+  // 6. Benchmark table
+  await site.goto(`${base}/results`);
+  caption('Benchmark: the baseline task set on two models, from npm run eval. Results are in the README.');
+  await sleep(5000);
+  captions.at(-1).end = now();
+
+  const siteVideo = site.video();
+  const panelVideo = panel.video();
+  await panel.close();
+  await site.close();
+  await ctx.close();
+  compose(await siteVideo.path(), await panelVideo.path(), panelDelay, boxes);
+} catch (err) {
+  console.error(err);
+  process.exitCode = 1;
+} finally {
+  await ctx.close().catch(() => {});
+  server.close();
+  fs.rmSync(ext, { recursive: true, force: true });
+}
+
+// ---------- composition ----------
+
+function compose(sitePath, panelPath, panelDelay, boxes) {
+  const ffmpeg = process.env.FFMPEG || 'ffmpeg';
+  const font = ['/System/Library/Fonts/Supplemental/Arial.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'].find((f) => fs.existsSync(f));
+  // Playwright pads each page's frames to the frame size at the top-left; crop each back to its own width.
+  const even = (n) => Math.min(Math.floor(n / 2) * 2, FRAME.width);
+  const h = even(Math.min(boxes.site.height, boxes.panel.height, FRAME.height));
+  const siteW = even(boxes.site.width);
+  const panelW = even(Math.min(boxes.panel.width, FRAME.width - siteW));
+  const filters = [
+    `[0:v]crop=${siteW}:${h}:0:0[a]`,
+    `[1:v]crop=${panelW}:${h}:0:0,tpad=start_duration=${panelDelay.toFixed(2)}:start_mode=clone[b]`,
+    `[a][b]hstack=inputs=2:shortest=1,pad=${FRAME.width}:${FRAME.height}:(ow-iw)/2:(oh-ih)/2:color=#202020[v0]`,
+  ];
+  let last = 'v0';
+  captions.forEach((c, i) => {
+    const file = path.join(raw, `caption-${i}.txt`);
+    fs.writeFileSync(file, c.text);
+    const next = `v${i + 1}`;
+    filters.push(
+      `[${last}]drawtext=fontfile=${font}:textfile=${file}:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=12:x=(w-text_w)/2:y=h-th-36:enable='between(t,${c.start.toFixed(2)},${(c.end ?? c.start + 5).toFixed(2)})'[${next}]`,
+    );
+    last = next;
+  });
+  fs.mkdirSync(path.dirname(OUT), { recursive: true });
+  execFileSync(
+    ffmpeg,
+    ['-y', '-i', sitePath, '-i', panelPath, '-filter_complex', filters.join(';'), '-map', `[${last}]`, '-r', '25', '-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', OUT],
+    { stdio: ['ignore', 'ignore', 'inherit'] },
+  );
+  const mb = (fs.statSync(OUT).size / 1048576).toFixed(1);
+  console.log(`\nwrote ${OUT} (${mb} MB, ${now().toFixed(0)} s)`);
+}
+
+function loadDotEnv(file) {
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const m = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (!m) continue;
+    const value = m[2].replace(/^(['"])(.*)\1$/, '$2');
+    if (!(m[1] in process.env)) process.env[m[1]] = value;
+  }
+}

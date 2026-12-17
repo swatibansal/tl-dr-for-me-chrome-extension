@@ -148,6 +148,19 @@ drives the side panel with the Anthropic API mocked at the network layer: key st
 list, page injection, streaming, validation and retry, rendering, exports, both PDF paths, and
 the error paths for browser pages and iframe-only pages. It opens a browser window while it runs.
 
+## Demo video
+
+`demo/persona-summarizer-demo.mp4` shows the extension on an arXiv abstract, the same paper as a
+PDF, and a Wikipedia article, with streaming, a custom reader, the validation-and-retry path
+(with a simulated invalid reply) and the benchmark table. It is recorded by `npm run demo`,
+which drives the extension in Chromium against the real pages and composes the two recordings
+side by side with captions. The side panel appears in a window next to the page because
+automation cannot open Chrome's real side panel; the code that runs is the same.
+
+Recording needs an API key in `.env` (for example `GEMINI_API_KEY=...`) and an `ffmpeg` with
+the `drawtext` and `hstack` filters (`ffmpeg` on `PATH`, or set `FFMPEG`). `npm run demo --
+--mock` records with the API mocked, to check the pipeline without a key.
+
 ## Privacy and security
 
 What the extension does:

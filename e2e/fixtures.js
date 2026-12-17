@@ -22,8 +22,21 @@ const routes = {
       customElements.define('my-article', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(paras(fixture('sleep-claims')))}; } });
     </script>`),
   '/hidden': () => page('Hidden', `<div>Accept cookies</div><main style="display:none"><article>${paras(fixture('transit-budget'))}</article></main>`),
+  '/results': () => page('Benchmark results', `<style>body{font:16px/1.5 -apple-system,Helvetica,sans-serif;margin:32px;color:#222}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left}th{background:#f3f3f3}h1{font-size:22px}</style><h1>Persona Summarizer benchmark</h1>${readmeTable()}`),
   '/late': () => page('Late', `<div id="root">Loading…</div><script>setTimeout(() => { document.getElementById('root').innerHTML = ${JSON.stringify(paras(fixture('huerto-es')))}; }, 3000);</script>`),
 };
+
+/** The benchmark table between the README's BENCHMARK markers, as HTML. */
+function readmeTable() {
+  const readme = fs.readFileSync(path.join(FIX, '..', '..', 'README.md'), 'utf8');
+  const block = readme.split('<!-- BENCHMARK:START -->')[1]?.split('<!-- BENCHMARK:END -->')[0] || '';
+  const rows = block.split('\n').filter((l) => l.trim().startsWith('|') && !/^\|\s*-+/.test(l.trim()));
+  const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => esc(c.trim()));
+  if (!rows.length) return '<p>No results recorded yet.</p>';
+  const [head, ...body] = rows.map(cells);
+  const notes = block.split('\n').filter((l) => l.trim() && !l.trim().startsWith('|')).map((l) => `<p>${esc(l.trim())}</p>`).join('');
+  return `<table><thead><tr>${head.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>${notes}`;
+}
 
 export function startFixtures(port = 0) {
   const server = http.createServer((req, res) => {

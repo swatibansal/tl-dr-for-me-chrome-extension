@@ -11,7 +11,8 @@
     "test": "node --test",
     "eval": "node eval/run.js",
     "package": "rm -f persona-summarizer-extension.zip && zip -r -q persona-summarizer-extension.zip manifest.json background.js core content sidepanel export vendor icons && echo Created persona-summarizer-extension.zip",
-    "e2e": "node e2e/panel.e2e.js"
+    "e2e": "node e2e/panel.e2e.js",
+    "demo": "node demo/record.js"
   },
   "devDependencies": {
     "playwright-core": "1.49.1"
