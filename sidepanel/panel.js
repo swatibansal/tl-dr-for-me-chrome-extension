@@ -84,7 +84,7 @@ async function init() {
   $('length').addEventListener('change', (e) => persist({ length: (state.length = e.target.value) }));
   $('language').addEventListener('change', (e) => persist({ language: (state.language = e.target.value) }));
   $('customForm').addEventListener('submit', addCustomPersona);
-  $('go').addEventListener('click', run);
+  $('go').addEventListener('click', () => run());
   $('stop').addEventListener('click', () => state.controller && state.controller.abort());
   $('grant').addEventListener('click', grantAccess);
   $('copy').addEventListener('click', copyRich);
@@ -97,6 +97,24 @@ async function init() {
     const q = $('askInput').value.trim();
     if (q) ask(q);
   });
+
+  // A "Summarize for…" context-menu click opens the panel and leaves a request in session storage.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'session' && changes.pendingRun && changes.pendingRun.newValue) consumePendingRun();
+  });
+  consumePendingRun();
+}
+
+async function consumePendingRun() {
+  const { pendingRun } = await chrome.storage.session.get('pendingRun');
+  if (!pendingRun || Date.now() - pendingRun.at > 60_000) return;
+  await chrome.storage.session.remove('pendingRun');
+  if (findPersona(pendingRun.personaId)) {
+    state.personaId = pendingRun.personaId;
+    persist({ personaId: state.personaId });
+    renderPersonas();
+  }
+  run({ tabId: pendingRun.tabId });
 }
 
 // ---------- settings ----------
@@ -332,8 +350,8 @@ class AccessError extends Error {}
 class UnsupportedPageError extends Error {}
 class PdfError extends Error {}
 
-async function activeTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+async function activeTab(tabId) {
+  const tab = tabId != null ? await chrome.tabs.get(tabId).catch(() => null) : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
   if (!tab || tab.id == null) throw new UnsupportedPageError();
   if (tab.url && !/^https?:/i.test(tab.url)) throw new UnsupportedPageError();
   return tab;
@@ -431,7 +449,7 @@ async function grantAccess() {
 
 // ---------- main flow ----------
 
-async function run() {
+async function run({ tabId } = {}) {
   if (state.controller) return;
   if (!state.model) {
     toggleSettings(true);
@@ -452,7 +470,7 @@ async function run() {
   setStatus('Reading the page…');
 
   try {
-    const tab = await activeTab();
+    const tab = await activeTab(tabId);
     // Without host permission the URL is unknown here; it is checked again after extraction.
     if (isBlocked(tab.url, state.blockedSites)) {
       setStatus(BLOCKED_MESSAGE, true);
