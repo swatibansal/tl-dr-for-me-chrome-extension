@@ -172,8 +172,11 @@ try {
     caption('The suggested questions are clickable. The answer comes from the page and streams in under the summary.');
     await sleep(1200);
     await panel.click('#rQuestions .ask');
+    await sleep(600);
+    await panel.evaluate(() => document.getElementById('thread').scrollIntoView({ behavior: 'smooth', block: 'center' }));
     await waitDone();
     await sleep(3500);
+    await panel.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
   }
 
   // 3. arXiv PDF
