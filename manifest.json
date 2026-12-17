@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "tl;dr-for-me",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Summarize any page with Claude, GPT or Gemini for the reader you choose: a child, a student, a manager, or anyone you describe.",
   "minimum_chrome_version": "116",
   "permissions": [

@@ -1,6 +1,6 @@
 {
   "name": "tl-dr-for-me",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "type": "module",
   "description": "Chrome extension that summarizes the current page with Claude, GPT or Gemini for a chosen reader.",

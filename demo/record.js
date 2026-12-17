@@ -1,14 +1,19 @@
-// Records the demo video: the extension running in Chromium against real arXiv and Wikipedia
-// pages, with the side panel shown in a window beside the page (automation cannot open
-// Chrome's real side panel). Two page recordings are composed side by side with captions.
+// Records the demo video: the extension running in Chromium against real arXiv pages, with the
+// side panel shown in a window beside the page (automation cannot open Chrome's real side
+// panel). The two recordings are composed side by side with chapter labels and captions, and
+// title slides are added before and after.
 //
 //   node demo/record.js            real model calls; the key comes from .env or the environment
 //   node demo/record.js --mock     no key needed; the API is mocked (to check the pipeline)
 //
 // Options: --model <id> (default: the first model of the first provider with a key),
-//          --out <file> (default demo/tl-dr-for-me-demo.mp4),
+//          --out <file> (default demo/tl-dr-for-me-demo-v2.mp4),
 //          --recompose <dir> rebuild the video from a saved recording (slides and captions only).
 // Needs an ffmpeg with the drawtext and hstack filters: `ffmpeg` on PATH or $FFMPEG.
+//
+// Two things in the recording are drawn into the page rather than captured, because a screen
+// recording of Chromium shows page content only: the right-click menu (its items are the
+// extension's real menu items) and the keyboard-shortcut hint.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,15 +22,16 @@ import path from 'node:path';
 import { startFixtures } from '../e2e/fixtures.js';
 import { ROOT, stageExtension, extensionWorker, sseBody, isAnswerRequest, VALID_SUMMARY, API_URL_PATTERNS } from '../e2e/stage.js';
 import { MODELS, PROVIDERS } from '../core/models.js';
+import { BUILT_IN_PERSONAS } from '../core/personas.js';
 
-// ---------- arguments and keys ----------
+// ---------- arguments ----------
 
 const args = process.argv.slice(2);
-const captions = []; // [{ start, end, text }] in seconds from the start of the recording
+const captions = []; // [{ start, end, text, chapter }] in seconds from the start of the recording
 let raw; // working directory for this run's recordings and text files
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const MOCK = args.includes('--mock');
-const OUT = path.resolve(flag('--out') || path.join(ROOT, 'demo', 'tl-dr-for-me-demo.mp4'));
+const OUT = path.resolve(flag('--out') || path.join(ROOT, 'demo', 'tl-dr-for-me-demo-v2.mp4'));
 
 // ---------- recording ----------
 
@@ -34,11 +40,13 @@ const PAGES = {
   abstract: 'https://arxiv.org/abs/2601.21003',
   pdf: 'https://arxiv.org/pdf/2606.01062',
   third: 'https://arxiv.org/abs/2602.03604',
+  blocked: 'https://www.chase.com/',
 };
 // Window sizes, set through CDP once the windows exist; the recorded area is each window's
 // inner size, which is measured and used for the crop. Together they fill the 1280-px frame.
-const SITE = { width: 840, height: 860 }; // a normal window: tab strip and toolbar take ~140 px
-const PANEL = { width: 440, height: 800 }; // a popup window: title bar takes ~80 px
+const SITE = { width: 760, height: 860 }; // a normal window: tab strip and toolbar take ~140 px
+const PANEL = { width: 520, height: 800 }; // a popup window: title bar takes ~80 px
+const PANEL_ZOOM = '1.1'; // the panel is the subject; make its text readable at 720p
 const FRAME = { width: 1280, height: 720 };
 
 // Slides composed around the screen recording: an intro, four feature slides and a call to
@@ -49,10 +57,10 @@ const SLIDES = {
   before: [
     {
       type: 'intro',
-      seconds: 7,
+      seconds: 6,
       title: 'tl;dr-for-me',
       tagline: 'Free, open-source AI summarizer for Chrome',
-      sub: 'Summarize any web page or PDF for the reader you choose, with Claude, GPT or Gemini.',
+      sub: 'Any web page or PDF, summarized for the reader you choose, with Claude, GPT or Gemini.',
       pills: 'Bring your own key   ·   No account   ·   Nothing is sent until you click Summarize',
     },
   ],
@@ -63,9 +71,9 @@ const SLIDES = {
       kicker: 'FOR THE READER YOU CHOOSE',
       title: 'Written for your reader',
       bullets: [
-        'Six built-in readers: child, college student, professional, junior engineer, manager, skeptic',
-        'Or describe anyone in your own words: "a skeptical CFO", "my grandmother", "a new hire"',
-        'Short, medium or detailed',
+        'Six readers built in: child, student, professional, engineer, manager, skeptic',
+        'Or describe anyone: "a skeptical CFO", "my grandmother", "a new hire"',
+        'Short, medium or detailed; the whole page or just the text you select',
         'In the page\'s own language, or in Hindi, Spanish or French',
       ],
     },
@@ -75,22 +83,22 @@ const SLIDES = {
       kicker: 'GROUNDED IN THE PAGE',
       title: 'Trust what you read',
       bullets: [
-        'Every key point quotes the page; click "source" and the page scrolls to the passage',
-        'Ask follow-up questions; answers come from the page, not from the open internet',
-        'The same structure every time: title, TL;DR, key points, glossary, questions',
+        'Every key point quotes the page; click "source" to jump to the passage',
+        'Ask follow-up questions; answers come from the page, not the internet',
+        'The same shape every time: title, TL;DR, key points, glossary, questions',
         'Replies are checked against a strict schema before you see them',
       ],
     },
     {
       type: 'feature',
       seconds: 7,
-      kicker: 'WHERE YOU READ',
-      title: 'Works wherever you read',
+      kicker: 'WHERE AND HOW YOU READ',
+      title: 'Fits into your reading',
       bullets: [
-        'A Chrome side panel that stays open while you read; the summary streams in live',
-        'PDFs too: papers, reports and scans, with text extracted locally',
-        'Right-click "Summarize for…" on any page or selection, or press Alt+Shift+S',
-        'Searchable history, and export as rich text, Markdown, email or PDF',
+        'A Chrome side panel that stays open while you read; summaries stream in',
+        'PDFs too: papers, reports and scans, with text extracted on your computer',
+        'Right-click "Summarize for…" on a page or selection, or press Alt+Shift+S',
+        'Searchable history; export as rich text, Markdown, email, PDF or a file',
       ],
     },
     {
@@ -100,7 +108,7 @@ const SLIDES = {
       title: 'Private by design',
       bullets: [
         'Your API key stays in the browser and goes only to its own provider',
-        'A blocked-site list: webmail, banking, payments and password managers are never read',
+        'Webmail, banking, payments and password managers are never read',
         'No account, no tracking, no middleman server',
         'Page text is never stored; history keeps only the summary',
       ],
@@ -109,11 +117,7 @@ const SLIDES = {
       type: 'cta',
       seconds: 9,
       title: 'Try it on your next paper',
-      steps: [
-        'Clone the repository and open chrome://extensions',
-        'Turn on Developer mode and choose "Load unpacked"',
-        'Paste a Claude, OpenAI or Gemini key, then click Summarize',
-      ],
+      steps: ['Clone the repository and open chrome://extensions', 'Turn on Developer mode and choose "Load unpacked"', 'Paste a Claude, OpenAI or Gemini key, then click Summarize'],
       url: REPO,
       line: 'Star the repo, open an issue, or add a reader of your own.',
     },
@@ -124,55 +128,65 @@ const SLIDES = {
 
 const FONT_REGULAR = ['/System/Library/Fonts/Supplemental/Arial.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'].find((f) => fs.existsSync(f));
 const FONT_BOLD = ['/System/Library/Fonts/Supplemental/Arial Bold.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'].find((f) => fs.existsSync(f)) || FONT_REGULAR;
-const LEFT = 150;
+const LEFT = 120;
 let textFiles = 0;
 
 /** One drawtext filter. Text goes through a file so nothing needs escaping. */
-function text(str, { size, color, x = LEFT, y, bold = false }) {
+function text(str, { size, color, x = LEFT, y, bold = false, extra = '' }) {
   const file = path.join(raw, `text-${textFiles++}.txt`);
   fs.writeFileSync(file, str);
-  return `drawtext=fontfile='${bold ? FONT_BOLD : FONT_REGULAR}':textfile='${file}':fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}`;
+  return `drawtext=fontfile='${bold ? FONT_BOLD : FONT_REGULAR}':textfile='${file}':fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}${extra}`;
 }
 const box = (x, y, w, h, color) => `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${color}:t=fill`;
 const footer = () => [
-  text(REPO, { size: 18, color: THEME.muted, y: FRAME.height - 64 }),
-  text('tl;dr-for-me', { size: 18, color: THEME.muted, x: `w-text_w-${LEFT}`, y: FRAME.height - 64, bold: true }),
+  text(REPO, { size: 20, color: THEME.muted, y: FRAME.height - 60 }),
+  text('tl;dr-for-me', { size: 20, color: THEME.muted, x: `w-text_w-${LEFT}`, y: FRAME.height - 60, bold: true }),
 ];
 
 function slideFilters(slide) {
   const centered = '(w-text_w)/2';
   if (slide.type === 'intro') {
     return [
-      text(slide.title, { size: 96, color: THEME.white, x: centered, y: 212, bold: true }),
-      box(`(${FRAME.width}-120)/2`, 338, 120, 5, THEME.accent),
-      text(slide.tagline, { size: 34, color: THEME.text, x: centered, y: 378 }),
-      text(slide.sub, { size: 24, color: THEME.muted, x: centered, y: 436 }),
-      text(slide.pills, { size: 20, color: THEME.muted, x: centered, y: 512 }),
+      text(slide.title, { size: 104, color: THEME.white, x: centered, y: 196, bold: true }),
+      box(`(${FRAME.width}-120)/2`, 330, 120, 5, THEME.accent),
+      text(slide.tagline, { size: 38, color: THEME.text, x: centered, y: 372 }),
+      text(slide.sub, { size: 26, color: THEME.muted, x: centered, y: 436 }),
+      text(slide.pills, { size: 22, color: THEME.muted, x: centered, y: 520 }),
       ...footer(),
     ];
   }
   if (slide.type === 'cta') {
-    const filters = [text(slide.title, { size: 52, color: THEME.white, y: 128, bold: true }), box(LEFT, 204, 72, 5, THEME.accent)];
+    const filters = [text(slide.title, { size: 58, color: THEME.white, y: 110, bold: true }), box(LEFT, 192, 72, 5, THEME.accent)];
     slide.steps.forEach((step, i) => {
-      const y = 250 + i * 60;
-      filters.push(text(`${i + 1}`, { size: 30, color: THEME.accent, y, bold: true }), text(step, { size: 28, color: THEME.text, x: LEFT + 48, y }));
+      const y = 240 + i * 64;
+      filters.push(text(`${i + 1}`, { size: 32, color: THEME.accent, y, bold: true }), text(step, { size: 30, color: THEME.text, x: LEFT + 52, y }));
     });
-    filters.push(text(slide.url, { size: 36, color: THEME.white, y: 458, bold: true }), text(slide.line, { size: 22, color: THEME.muted, y: 522 }));
-    filters.push(text('tl;dr-for-me', { size: 18, color: THEME.muted, x: `w-text_w-${LEFT}`, y: FRAME.height - 64, bold: true }));
+    filters.push(text(slide.url, { size: 40, color: THEME.white, y: 466, bold: true }), text(slide.line, { size: 24, color: THEME.muted, y: 536 }));
+    filters.push(text('tl;dr-for-me', { size: 20, color: THEME.muted, x: `w-text_w-${LEFT}`, y: FRAME.height - 60, bold: true }));
     return filters;
   }
   // feature slide
-  const filters = [
-    box(LEFT, 118, 56, 4, THEME.accent),
-    text(slide.kicker, { size: 18, color: THEME.accent, y: 138, bold: true }),
-    text(slide.title, { size: 50, color: THEME.white, y: 170, bold: true }),
-  ];
+  const filters = [box(LEFT, 104, 56, 4, THEME.accent), text(slide.kicker, { size: 20, color: THEME.accent, y: 126, bold: true }), text(slide.title, { size: 58, color: THEME.white, y: 158, bold: true })];
   slide.bullets.forEach((line, i) => {
-    const y = 268 + i * 56;
-    filters.push(box(LEFT, y + 10, 10, 10, THEME.accent), text(line, { size: 26, color: THEME.text, x: LEFT + 32, y }));
+    const y = 268 + i * 72;
+    filters.push(box(LEFT, y + 12, 12, 12, THEME.accent), text(line, { size: 30, color: THEME.text, x: LEFT + 36, y }));
   });
   filters.push(...footer());
   return filters;
+}
+
+/** Break a caption into lines that fit the frame. */
+function wrap(str, max = 66) {
+  const lines = [];
+  let line = '';
+  for (const word of str.split(' ')) {
+    if (line && (line + ' ' + word).length > max) {
+      lines.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) lines.push(line);
+  return lines.join('\n');
 }
 
 // ---------- entry ----------
@@ -204,7 +218,7 @@ console.log(`provider: ${PROVIDERS[provider].name}, model: ${model}${MOCK ? ' (A
 
 raw = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-demo-'));
 const ext = stageExtension();
-const { server, base } = await startFixtures();
+const { server } = await startFixtures();
 const ctx = await chromium.launchPersistentContext(path.join(raw, 'profile'), {
   headless: false,
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, `--window-size=${SITE.width + 20},${SITE.height + 90}`],
@@ -213,14 +227,18 @@ const ctx = await chromium.launchPersistentContext(path.join(raw, 'profile'), {
 });
 let t0 = 0;
 const now = () => (Date.now() - t0) / 1000;
-function caption(text) {
+function caption(chapter, text) {
   if (captions.length) captions.at(-1).end = now();
-  captions.push({ start: now(), end: null, text });
-  console.log(`${now().toFixed(1)}s  ${text}`);
+  captions.push({ start: now(), end: null, text, chapter });
+  console.log(`${now().toFixed(1)}s  [${chapter}] ${text}`);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 try {
+  // The PDF export opens Chrome's print dialog, which a recording cannot show; keep the view.
+  await ctx.addInitScript(() => {
+    window.print = () => {};
+  });
   const sw = await extensionWorker(ctx);
   const extId = new URL(sw.url()).host;
 
@@ -250,6 +268,7 @@ try {
   const panel = await panelPromise;
   const panelDelay = now();
   await panel.waitForLoadState('load');
+  await panel.evaluate((zoom) => (document.body.style.zoom = zoom), PANEL_ZOOM);
   const inner = (p) => p.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
   // Chromium does not reliably honour --window-size or windows.create sizes; set bounds directly.
   const setBounds = async (page, bounds) => {
@@ -265,23 +284,26 @@ try {
   console.log('recorded areas:', JSON.stringify(boxes));
 
   // The real side panel summarizes the active tab of its own window; this panel lives in a
-  // separate window, so point it at the window that holds the article.
+  // separate window, so point it at the window that holds the article, and open the tabs it
+  // creates (the PDF export view) there as well.
   await site.goto('about:blank');
-  const siteWindowId = await sw.evaluate(async () => {
+  const siteTab = await sw.evaluate(async () => {
     const [tab] = await chrome.tabs.query({ active: true, windowType: 'normal' });
-    return tab.windowId;
+    return { id: tab.id, windowId: tab.windowId };
   });
-  await panel.evaluate((windowId) => {
-    const original = chrome.tabs.query.bind(chrome.tabs);
-    chrome.tabs.query = () => original({ active: true, windowId });
-  }, siteWindowId);
+  await panel.evaluate(({ id, windowId }) => {
+    const query = chrome.tabs.query.bind(chrome.tabs);
+    chrome.tabs.query = () => query({ active: true, windowId });
+    // A new tab would leave the recorded page in the background with no frames; navigate it.
+    chrome.tabs.create = (props) => chrome.tabs.update(id, { url: props.url });
+  }, siteTab);
 
   const status = () => panel.textContent('#status');
   const waitDone = async (ms = 150_000) => {
     const start = Date.now();
     while (Date.now() - start < ms) {
       const s = await status();
-      if (/Done|Answered|not enough|cannot|rejected|error|too large|Could not|Stopped|usable/i.test(s)) return s;
+      if (/Done|Answered|not enough|cannot|rejected|error|too large|Could not|Stopped|usable|blocked/i.test(s)) return s;
       await sleep(150);
     }
     return status();
@@ -299,10 +321,21 @@ try {
     console.log(`   -> ${s}`);
     return s;
   };
+  const scrollPanelTo = (selector) => panel.evaluate((sel) => document.querySelector(sel)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), selector);
 
-  // 1. Key
-  caption('Add your own Claude, OpenAI or Gemini key once. It stays in your browser.');
-  await sleep(1500);
+  // 1. Open it: the panel area stays dark until the shortcut hint, then the panel appears.
+  await site.goto(PAGES.abstract, { waitUntil: 'domcontentloaded' });
+  caption('Open it anywhere', 'Open the panel from the toolbar icon, with Alt+Shift+S, or from the right-click menu.');
+  await sleep(1200);
+  await site.evaluate(showShortcutHint);
+  await sleep(700);
+  const panelShownAt = now();
+  await sleep(2300);
+  await site.evaluate(() => document.getElementById('tldr-demo-hint')?.remove());
+
+  // 2. Key and model
+  caption('Set up once', 'Paste your own Claude, OpenAI or Gemini key once. It stays in your browser and goes only to its provider.');
+  await sleep(1200);
   await panel.fill(`#key-${provider}`, keys[provider]);
   await sleep(600);
   await panel.click('#keysForm button[type=submit]');
@@ -313,46 +346,78 @@ try {
       if (/^Saved/.test(input.placeholder)) input.placeholder = 'Saved';
     }
   });
-  await sleep(1300);
+  await sleep(1200);
+  caption('Set up once', 'Pick a model. Three providers, three models each; only the providers you gave a key for are listed.');
+  await sleep(800);
   await panel.selectOption('#model', model);
-
-  // 2. arXiv abstract, streaming
-  await site.goto(PAGES.abstract, { waitUntil: 'domcontentloaded' });
-  caption('Open any article and pick a reader. Here, a 2026 LoRA paper explained to a child. It streams in as it is written.');
   await sleep(1500);
-  await summarize('Child');
+
+  // 3. Right-click menu, then the first summary streams in
+  caption('Right-click to summarize', 'Right-click any page or selection: Summarize for → Child. A 2026 LoRA paper, explained to an eight-year-old.');
+  await sleep(800);
+  await site.evaluate(showContextMenu, { readers: BUILT_IN_PERSONAS.map((p) => p.name), step: 1 });
+  await sleep(1100);
+  await site.evaluate(showContextMenu, { readers: BUILT_IN_PERSONAS.map((p) => p.name), step: 2 });
+  await sleep(1300);
+  await site.evaluate(() => document.getElementById('tldr-demo-menu')?.remove());
+  // What the menu item does: the service worker records the request and the panel picks it up.
+  await sw.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, windowType: 'normal' });
+    await chrome.storage.session.set({ pendingRun: { tabId: tab.id, personaId: 'child', at: Date.now() } });
+  });
+  await sleep(1500);
+  caption('Right-click to summarize', 'The summary streams in as it is written: a TL;DR, key points, a glossary and questions, always in that shape.');
+  let s = await waitDone();
+  if (/error|Could not|rejected|usable/i.test(s)) {
+    await sleep(4000);
+    s = await summarize('Child');
+  }
+  console.log(`   -> ${s}`);
   await sleep(3000);
 
   if (await panel.isVisible('#rPoints li .source')) {
-    caption('Every key point quotes the page. Click "source" and the page scrolls to the passage and highlights it.');
+    caption('Sources you can check', 'Every key point quotes the page. Click "source" and the page scrolls to the passage and highlights it.');
     await sleep(1200);
     await panel.click('#rPoints li .source');
     await sleep(3500);
   }
 
   if (await panel.isVisible('#rQuestions .ask')) {
-    caption('Curious? Click a suggested question. The answer comes from the page itself.');
+    caption('Ask follow-ups', 'Curious? Click a suggested question or type your own. Answers come from the page, not from the open internet.');
     await sleep(1200);
     await panel.click('#rQuestions .ask');
     await sleep(600);
-    await panel.evaluate(() => document.getElementById('thread').scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    await scrollPanelTo('#thread');
     await waitDone();
     await sleep(3500);
-    await panel.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
   }
 
-  // 3. arXiv PDF
-  await site.goto(PAGES.pdf, { waitUntil: 'load' });
-  await sleep(2500);
-  caption('PDFs work too. This Mixture-of-Experts paper is read locally and summarized for a junior engineer.');
+  // 4. Exports
+  caption('Take it with you', 'Copy it as rich text or Markdown, email it, download it, or save it as a PDF.');
+  await scrollPanelTo('#exports');
   await sleep(1200);
+  await panel.click('#copyMd');
+  await sleep(1600);
+  await panel.click('#pdf');
+  await site.waitForURL(/export\/print\.html/);
+  await site.waitForLoadState('load');
+  await sleep(3600);
+  await panel.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+
+  // 5. arXiv PDF, detailed
+  await site.goto(PAGES.pdf, { waitUntil: 'load' });
+  await sleep(2000);
+  caption('PDFs too', 'PDFs work too. The text is extracted on your computer; a scan is read by the model instead. Here, a Mixture-of-Experts paper in detail for a junior engineer.');
+  await panel.selectOption('#length', 'detailed');
+  await sleep(1000);
   await summarize('Junior engineer');
   await sleep(3500);
+  await panel.selectOption('#length', 'medium');
 
-  // 4. A third paper with a custom reader
+  // 6. A third paper with a custom reader and another language
   await site.goto(PAGES.third, { waitUntil: 'domcontentloaded' });
-  await sleep(1200);
-  caption('Describe any reader and pick a language. A JEPA world-model paper for a skeptical CFO, in Hindi.');
+  await sleep(1000);
+  caption('Any reader, any language', 'Describe any reader and pick a language. A JEPA world-model paper for a skeptical CFO, in Hindi.');
   await panel.fill('#customInput', 'a skeptical CFO');
   await sleep(600);
   await panel.click('#customForm button[type=submit]');
@@ -360,11 +425,22 @@ try {
   await panel.selectOption('#language', 'hi');
   await sleep(600);
   await summarize();
-  await sleep(4500);
+  await sleep(4000);
   await panel.selectOption('#language', 'auto');
 
-  // 5. History
-  caption('Every summary is saved on your computer. Search it, reopen it, export it.');
+  // 7. Blocked sites
+  await site.goto(PAGES.blocked, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => {});
+  await sleep(1000);
+  caption('Private by design', 'Webmail, banks, payments and password managers are never read, even if you ask. Edit the list in Settings.');
+  await sleep(1000);
+  await panel.click('#go');
+  await waitDone();
+  await sleep(3000);
+
+  // 8. History, back on the first paper
+  await site.goto(PAGES.abstract, { waitUntil: 'domcontentloaded' });
+  await sleep(800);
+  caption('Searchable history', 'Every summary is saved on your computer, never the page text. Search it, reopen it, export it.');
   await panel.click('#historyToggle');
   await sleep(1500);
   await panel.fill('#historySearch', 'Bayesian'); // reopens the real LoRA summary, not the simulated one
@@ -374,9 +450,9 @@ try {
     await sleep(800);
   }
   await panel.click('#historyList li .open');
-  await sleep(2500);
+  await sleep(3000);
 
-  await sleep(1500);
+  await sleep(1000);
   captions.at(-1).end = now();
 
   const siteVideo = site.video();
@@ -384,7 +460,7 @@ try {
   await panel.close();
   await site.close();
   await ctx.close();
-  const job = { sitePath: await siteVideo.path(), panelPath: await panelVideo.path(), panelDelay, boxes, captions };
+  const job = { sitePath: await siteVideo.path(), panelPath: await panelVideo.path(), panelDelay, panelShownAt, boxes, captions };
   fs.writeFileSync(path.join(raw, 'compose.json'), JSON.stringify(job, null, 2));
   console.log(`recording saved in ${raw} (re-run with --recompose ${raw} to change slides or captions without new API calls)`);
   compose(job);
@@ -397,48 +473,153 @@ try {
   fs.rmSync(ext, { recursive: true, force: true });
 }
 
+// ---------- drawn into the page (these run inside the page) ----------
+
+/** A keycap hint in the middle of the page. */
+function showShortcutHint() {
+  document.getElementById('tldr-demo-hint')?.remove();
+  const hint = document.createElement('div');
+  hint.id = 'tldr-demo-hint';
+  hint.style.cssText =
+    'position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);z-index:2147483647;background:rgba(27,26,24,.94);color:#eeeae2;' +
+    'padding:26px 34px;border-radius:16px;font:500 20px/1.3 -apple-system,"Segoe UI",Arial,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.35);text-align:center';
+  const keys = document.createElement('div');
+  keys.style.cssText = 'display:flex;gap:10px;align-items:center;justify-content:center;margin-bottom:14px';
+  ['Alt', '+', 'Shift', '+', 'S'].forEach((k) => {
+    const el = document.createElement('span');
+    el.textContent = k;
+    el.style.cssText =
+      k === '+'
+        ? 'color:#9c978e;font-size:22px'
+        : 'display:inline-block;min-width:34px;padding:10px 16px;border-radius:10px;background:#f3f1ec;color:#1b1a18;font:700 24px/1 -apple-system,"Segoe UI",Arial,sans-serif;box-shadow:0 4px 0 #b9b4aa';
+    keys.append(el);
+  });
+  const label = document.createElement('div');
+  label.textContent = 'opens the side panel (Option+Shift+S on a Mac)';
+  hint.append(keys, label);
+  document.body.append(hint);
+}
+
+/**
+ * A drawing of Chrome's right-click menu with the extension's "Summarize for…" item; step 1 shows
+ * the menu, step 2 opens the submenu on "Child". The real menu is native and not recorded.
+ */
+function showContextMenu({ readers, step }) {
+  document.getElementById('tldr-demo-menu')?.remove();
+  const root = document.createElement('div');
+  root.id = 'tldr-demo-menu';
+  root.style.cssText = 'position:fixed;left:300px;top:250px;z-index:2147483647;font:13px/1 -apple-system,"Segoe UI",Arial,sans-serif;color:#202124';
+  const menu = (items, left, top) => {
+    const m = document.createElement('div');
+    m.style.cssText = `position:absolute;left:${left}px;top:${top}px;min-width:240px;background:#fff;border:1px solid #d0d0d0;border-radius:8px;padding:6px 0;box-shadow:0 6px 20px rgba(0,0,0,.25)`;
+    for (const it of items) {
+      if (it === '-') {
+        const sep = document.createElement('div');
+        sep.style.cssText = 'height:1px;background:#e3e3e3;margin:6px 0';
+        m.append(sep);
+        continue;
+      }
+      const row = document.createElement('div');
+      row.style.cssText = `display:flex;justify-content:space-between;align-items:center;padding:8px 14px 8px 18px;${it.hot ? 'background:#e8eaed;' : ''}${it.dim ? 'color:#9aa0a6;' : ''}`;
+      const l = document.createElement('span');
+      l.textContent = it.label;
+      row.append(l);
+      if (it.sub) {
+        const arrow = document.createElement('span');
+        arrow.textContent = '▸';
+        arrow.style.cssText = 'margin-left:24px;color:#5f6368';
+        row.append(arrow);
+      }
+      m.append(row);
+    }
+    return m;
+  };
+  const cursor = (left, top) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '22');
+    svg.setAttribute('height', '22');
+    svg.style.cssText = `position:absolute;left:${left}px;top:${top}px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))`;
+    svg.innerHTML = '<path d="M5 3l14 9-6 1 3.5 7-2.5 1.2L10.5 14 6 18z" fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/>';
+    return svg;
+  };
+  const main = [
+    { label: 'Back' },
+    { label: 'Forward', dim: true },
+    { label: 'Reload' },
+    '-',
+    { label: 'Save As…' },
+    { label: 'Print…' },
+    { label: 'Cast…' },
+    { label: 'Search with Google' },
+    '-',
+    { label: 'Summarize for…', sub: true, hot: true },
+    '-',
+    { label: 'View Page Source' },
+    { label: 'Inspect' },
+  ];
+  root.append(menu(main, 0, 0));
+  if (step >= 2) {
+    root.append(menu(readers.map((name) => ({ label: name, hot: name === 'Child' })), 244, 232), cursor(300, 250));
+  } else {
+    root.append(cursor(120, 252));
+  }
+  document.body.append(root);
+}
+
 // ---------- composition ----------
 
-function compose({ sitePath, panelPath, panelDelay, boxes }) {
+function compose({ sitePath, panelPath, panelDelay, panelShownAt, boxes }) {
   const ffmpeg = process.env.FFMPEG || 'ffmpeg';
-  const font = ['/System/Library/Fonts/Supplemental/Arial.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'].find((f) => fs.existsSync(f));
   // Playwright pads each page's frames to the frame size at the top-left; crop each back to its own width.
   const even = (n) => Math.min(Math.floor(n / 2) * 2, FRAME.width);
   const h = even(Math.min(boxes.site.height, boxes.panel.height, FRAME.height));
   const siteW = even(boxes.site.width);
   const panelW = even(Math.min(boxes.panel.width, FRAME.width - siteW));
+  const end = captions.length ? (captions.at(-1).end ?? captions.at(-1).start + 5) : 0;
+  const fade = (secs) => `fade=t=in:st=0:d=0.5,fade=t=out:st=${(secs - 0.6).toFixed(2)}:d=0.6`;
+  // The panel's recording runs from panelDelay; show it from panelShownAt (dark until then).
+  const shown = Math.max(panelShownAt ?? panelDelay, panelDelay);
   const filters = [
     `[0:v]crop=${siteW}:${h}:0:0[a]`,
-    `[1:v]crop=${panelW}:${h}:0:0,tpad=start_duration=${panelDelay.toFixed(2)}:start_mode=clone[b]`,
-    `[a][b]hstack=inputs=2:shortest=1,pad=${FRAME.width}:${FRAME.height}:(ow-iw)/2:(oh-ih)/2:color=#202020[v0]`,
+    `[1:v]crop=${panelW}:${h}:0:0,trim=start=${(shown - panelDelay).toFixed(2)},setpts=PTS-STARTPTS,tpad=start_duration=${shown.toFixed(2)}:color=${THEME.bg}[b]`,
+    `[a][b]hstack=inputs=2:shortest=1,pad=${FRAME.width}:${FRAME.height}:(ow-iw)/2:(oh-ih)/2:color=${THEME.bg}[v0]`,
   ];
   // Slides: a plain background with text, before and after the recording.
-  const slide = (label, sl) => `color=c=${THEME.bg}:s=${FRAME.width}x${FRAME.height}:d=${sl.seconds}:r=25,${slideFilters(sl).join(',')}[${label}]`;
-  const before = SLIDES.before.map((sl, i) => slide(`before${i}`, sl));
-  const after = SLIDES.after.map((sl, i) => slide(`after${i}`, sl));
-  filters.push(...before, ...after);
+  const slide = (label, sl) => `color=c=${THEME.bg}:s=${FRAME.width}x${FRAME.height}:d=${sl.seconds}:r=25,${slideFilters(sl).join(',')},${fade(sl.seconds)}[${label}]`;
+  filters.push(...SLIDES.before.map((sl, i) => slide(`before${i}`, sl)), ...SLIDES.after.map((sl, i) => slide(`after${i}`, sl)));
   let last = 'v0';
-  captions.forEach((c, i) => {
-    const file = path.join(raw, `caption-${i}.txt`);
-    fs.writeFileSync(file, c.text);
-    const next = `v${i + 1}`;
-    filters.push(
-      `[${last}]drawtext=fontfile=${font}:textfile=${file}:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=12:x=(w-text_w)/2:y=h-th-36:enable='between(t,${c.start.toFixed(2)},${(c.end ?? c.start + 5).toFixed(2)})'[${next}]`,
-    );
+  let n = 0;
+  const overlay = (filter) => {
+    const next = `v${++n}`;
+    filters.push(`[${last}]${filter}[${next}]`);
     last = next;
+  };
+  const between = (c) => `enable='between(t,${c.start.toFixed(2)},${(c.end ?? c.start + 5).toFixed(2)})'`;
+  // Chapter label, top left, for the whole run of captions that share it.
+  const chapters = [];
+  for (const c of captions) {
+    const cur = chapters.at(-1);
+    if (cur && cur.chapter === c.chapter) cur.end = c.end;
+    else chapters.push({ chapter: c.chapter, start: c.start, end: c.end });
+  }
+  chapters.forEach((ch, i) => {
+    overlay(text(`${i + 1} / ${chapters.length}   ${ch.chapter}`, { size: 20, color: THEME.white, x: 22, y: 18, bold: true, extra: `:box=1:boxcolor=${THEME.bg}@0.88:boxborderw=10:${between(ch)}` }));
   });
+  // Captions, wrapped, centred over the page side so they never cover the panel.
+  for (const c of captions) {
+    overlay(text(wrap(c.text, 50), { size: 24, color: THEME.white, x: `(${siteW}-text_w)/2`, y: 'h-th-30', extra: `:line_spacing=7:box=1:boxcolor=black@0.72:boxborderw=14:${between(c)}` }));
+  }
   const order = [...SLIDES.before.map((_, i) => `[before${i}]`), '[main]', ...SLIDES.after.map((_, i) => `[after${i}]`)];
-  filters.push(`[${last}]fps=25,format=yuv420p[main]`, `${order.join('')}concat=n=${order.length}:v=1:a=0[out]`);
-  last = 'out';
+  filters.push(`[${last}]fps=25,format=yuv420p,${fade(end + 0.3)}[main]`, `${order.join('')}concat=n=${order.length}:v=1:a=0[out]`);
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   execFileSync(
     ffmpeg,
-    ['-y', '-i', sitePath, '-i', panelPath, '-filter_complex', filters.join(';'), '-map', `[${last}]`, '-r', '25', '-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', OUT],
+    ['-y', '-i', sitePath, '-i', panelPath, '-filter_complex', filters.join(';'), '-map', '[out]', '-r', '25', '-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', OUT],
     { stdio: ['ignore', 'ignore', 'inherit'] },
   );
   const mb = (fs.statSync(OUT).size / 1048576).toFixed(1);
-  const recorded = captions.length ? captions.at(-1).end ?? captions.at(-1).start : 0;
-  console.log(`\nwrote ${OUT} (${mb} MB; recording ${recorded.toFixed(0)} s plus slides)`);
+  console.log(`\nwrote ${OUT} (${mb} MB; recording ${end.toFixed(0)} s plus slides)`);
 }
 
 function loadDotEnv(file) {

@@ -176,15 +176,23 @@ pages. It opens a browser window while it runs.
 
 ## Demo video
 
-`demo/tl-dr-for-me-demo.mp4` (about 90 seconds) opens with a title slide, then shows the
-extension on three 2026 arXiv papers with live Gemini output: a LoRA paper summarized for a child
-as it streams in, a source click that highlights the quoted passage, a follow-up question
-answered from the page, a Mixture-of-Experts paper as a PDF, a JEPA paper for a custom reader in
-Hindi, and the history view. Four feature slides and a call to action with the repository close
-it. It is recorded by `npm run demo`, which drives the extension in Chromium against the real
-pages and composes the page and panel side by side with captions; the side panel appears in a
-window next to the page because automation cannot open Chrome's real side panel, and the saved
-key's last characters are masked.
+`demo/tl-dr-for-me-demo-v2.mp4` (about two minutes) is a feature tour for viewers deciding
+whether to install. After a title slide, the recording walks through ten chapters with live
+Gemini output on three 2026 arXiv papers: opening the panel (toolbar icon, Alt+Shift+S or the
+right-click menu), adding a key and picking a model, "Summarize for → Child" from the
+right-click menu on a LoRA paper as the summary streams in, a source click that highlights
+the quoted passage, a follow-up question answered from the page, the export row with the
+PDF view, a Mixture-of-Experts paper as a PDF summarized in detail for a junior engineer, a
+JEPA paper for a custom reader in Hindi, a bank site refused by the blocked list, and the
+history view. Four feature slides and a call to action with the repository close it.
+
+It is recorded by `npm run demo`, which drives the extension in Chromium against the real
+pages and composes the page and panel side by side with chapter labels and captions. Two
+things are drawn into the page rather than captured, because a recording of Chromium shows
+page content only: the right-click menu (its entries are the extension's real menu items)
+and the keyboard-shortcut hint. The side panel appears in a window next to the page because
+automation cannot open Chrome's real side panel, and the saved key's last characters are
+masked.
 
 Recording needs an API key in `.env` (for example `GEMINI_API_KEY=...`) and an `ffmpeg` with the
 `drawtext`, `hstack` and `concat` filters (`ffmpeg` on `PATH`, or set `FFMPEG`). `npm run demo --
