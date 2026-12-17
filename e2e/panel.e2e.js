@@ -39,7 +39,13 @@ try {
     const body = JSON.parse(route.request().postData());
     apiCalls.push({ headers: route.request().headers(), body });
     // First reply breaks the schema so the retry path is exercised; the second is valid.
-    const reply = apiCalls.length === 1 ? { ...VALID, key_points: ['only one'] } : VALID;
+    // Follow-up questions (recognised by their system prompt) get an answer object.
+    const isAnswer = /answer questions about one web page/i.test(body.system || '');
+    const reply = isAnswer
+      ? { answer: `Alert when lag keeps growing for several minutes. (${apiCalls.length})` }
+      : apiCalls.length === 1
+        ? { ...VALID, key_points: [{ point: 'only one', quote: '' }] }
+        : VALID;
     await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sseBody('anthropic', JSON.stringify(reply)) });
   });
 
@@ -112,6 +118,28 @@ try {
   check('exports visible', await panel.isVisible('#exports'));
   check('meta shows model, tokens across both attempts, cost', /Claude Haiku 5\.5 · .* s · 1,800 in \/ 240 out tokens · \$/.test(await panel.textContent('#meta')), await panel.textContent('#meta'));
 
+  // Sources: points with a quote get a button; clicking highlights the passage in the article tab
+  check('points with quotes have source buttons', (await panel.$$('#rPoints li .source')).length === 2);
+  await panel.click('#rPoints li .source');
+  await panel.waitForTimeout(800);
+  check('source click shows the quote', await panel.isVisible('#rPoints li .quote'));
+  const highlighted = await site.evaluate(() => !!(window.CSS && CSS.highlights && CSS.highlights.has('persona-summarizer-source')));
+  check('source click highlights the passage on the page', highlighted, await status());
+  check('status reports the highlight', /highlighted/i.test(await status()), await status());
+
+  // Follow-up questions: a suggested question, then a typed one
+  const answerCallsBefore = apiCalls.length;
+  await panel.click('#rQuestions .ask');
+  const answered = await waitStatus(/Answered|usable answer|error/i);
+  check('clicking a suggested question gets an answer', /^Answered\./.test(answered), answered);
+  check('thread shows the question and the streamed answer', (await panel.textContent('#thread .turn .q')) === VALID.questions[0] && /Alert when lag keeps growing/.test(await panel.textContent('#thread .turn .a')));
+  const answerCall = apiCalls[answerCallsBefore];
+  check('answer request carries the page as data and the question', !!answerCall && /<page_content>[^]*Consumer lag[^]*<\/page_content>[^]*Question: /.test(answerCall.body.messages[0].content));
+  await panel.fill('#askInput', 'Is this bad?');
+  await panel.click('#askGo');
+  await waitStatus(/Answered|usable answer|error/i);
+  check('a typed question adds a second turn with the earlier turn as context', (await panel.$$('#thread .turn')).length === 2 && /Earlier question: /.test(apiCalls.at(-1).body.messages[0].content));
+
   // Exports
   const [download] = await Promise.all([panel.waitForEvent('download', { timeout: 5000 }).catch(() => null), panel.click('#download')]);
   check('markdown download offered', !!download && download.suggestedFilename().endsWith('.md'), download?.suggestedFilename());
@@ -131,8 +159,11 @@ try {
   check('iframe-only page reports not enough text', /not enough readable text/.test(framed), framed);
 
   // PDFs: text layer -> extracted text; no text layer -> the file itself as a document block
+  await panel.selectOption('#language', 'hi');
   const textBefore = apiCalls.length;
   const textPdf = await summarizeAt(`${base}/text.pdf`, /Done|usable summary|not enough|cannot|PDF/);
+  check('chosen output language is in the request', /^Output language: Hindi\.$/m.test(apiCalls[textBefore]?.body.messages[0].content || ''));
+  await panel.selectOption('#language', 'auto');
   check('text PDF is summarized', /Done/.test(textPdf), textPdf);
   const textCall = apiCalls[textBefore];
   const textContent = textCall && textCall.body.messages[0].content;
@@ -146,6 +177,40 @@ try {
   const doc = blankCall && Array.isArray(blankCall.body.messages[0].content) && blankCall.body.messages[0].content[0];
   check('scanned PDF reaches the API as a document block', !!doc && doc.type === 'document' && doc.source.media_type === 'application/pdf' && doc.source.data.startsWith('JVBERi0'), doc && doc.type);
   check('scanned PDF text block names the attachment', !!blankCall && /Text: the attached PDF document \(1 page\)/.test(blankCall.body.messages[0].content[1].text));
+
+  // Blocked site: nothing is injected or sent
+  const blockedBefore = apiCalls.length;
+  await pointAt(siteTabId, 'https://mail.google.com/mail/u/0/#inbox');
+  await panel.click('#go');
+  await panel.waitForTimeout(400);
+  check('a blocked site is refused before anything is read', /blocked list/.test(await status()) && apiCalls.length === blockedBefore, await status());
+
+  // Context-menu path: the service worker leaves a pending run, the panel picks it up
+  await site.goto(`${base}/article`);
+  await pointAt(siteTabId, `${base}/article`);
+  await panel.evaluate(() => { document.getElementById('status').textContent = ''; });
+  await sw.evaluate((tabId) => chrome.storage.session.set({ pendingRun: { tabId, personaId: 'manager', at: Date.now() } }), siteTabId);
+  const pending = await waitStatus(/Done|usable summary|not enough|cannot/);
+  const selectedReader = await panel.textContent('.chip .pick[aria-checked="true"]');
+  check('a pending run from the context menu summarizes with that reader', /Done/.test(pending) && selectedReader === 'Manager', `${pending} / ${selectedReader}`);
+
+  // History: saved, searchable, reopenable
+  await panel.click('#historyToggle');
+  await panel.waitForTimeout(200);
+  const savedCount = (await panel.$$('#historyList li')).length;
+  check('summaries were saved to history', savedCount >= 3, String(savedCount));
+  await panel.fill('#historySearch', 'text.pdf'); // entries are titled by the model, so search by URL
+  await panel.waitForTimeout(200);
+  check('history search narrows the list', (await panel.$$('#historyList li')).length === 1, String((await panel.$$('#historyList li')).length));
+  await panel.fill('#historySearch', '');
+  await panel.waitForTimeout(200);
+  await panel.click('#historyList li .open');
+  await panel.waitForTimeout(200);
+  check('opening a history entry shows it', !(await panel.isVisible('#history')) && /Opened from history/.test(await status()) && (await panel.textContent('#rTitle')) === VALID.title, await status());
+  await panel.fill('#askInput', 'Why?');
+  await panel.click('#askGo');
+  await panel.waitForTimeout(200);
+  check('questions on a history entry explain that the page is needed', /summarize it again/.test(await status()), await status());
 
   // Key removal
   await panel.click('#settingsToggle');
