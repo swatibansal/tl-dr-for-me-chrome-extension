@@ -147,6 +147,8 @@ try {
   await printPage.waitForLoadState('load');
   await printPage.waitForTimeout(500);
   check('print view renders the title', (await printPage.textContent('h1')) === VALID.title);
+  const printPoint = await printPage.textContent('#doc ul li');
+  check('print view renders the key point text and its quote, not the object', printPoint.includes(VALID.key_points[0].point) && printPoint.includes(VALID.key_points[0].quote), printPoint);
   check('print view opens the print dialog', await printPage.evaluate(() => window.__printed === true));
   await printPage.close();
 
