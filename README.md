@@ -26,7 +26,7 @@ skeptic, or anyone you describe in your own words.
 | --- | --- | --- |
 | Anthropic | Claude API key | Claude Haiku 5.5, Claude Sonnet 5.5, Claude Opus 5.5 |
 | OpenAI | OpenAI API key | GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol |
-| Google | Gemini API key | Gemini 3.5 Flash-Lite, Gemini 3.8 Flash, Gemini 4 Argon |
+| Google | Gemini API key | Gemini 3.5 Flash-Lite, Gemini 3.8 Flash, Gemini 4 Carbon |
 
 ## Install
 
@@ -114,8 +114,9 @@ for three different readers, a news story with figures, a weakly supported scien
 for the skeptic, a page containing a prompt injection, a very short page, and a Spanish
 page with a custom reader.
 
-Keys are read from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `GEMINI_API_KEY`. By default
-every model whose provider has a key is run.
+Keys are read from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `GEMINI_API_KEY`, from the
+environment or from a `.env` file in the project (gitignored). By default every model whose
+provider has a key is run. `node eval/list-models.js` lists the Gemini models a key can call.
 
 ```
 ANTHROPIC_API_KEY=sk-ant-... npm run eval                      # the three Claude models
@@ -129,9 +130,10 @@ The runner writes `eval/results.json` and replaces the table below.
 <!-- BENCHMARK:START -->
 | Model | Success | Valid JSON, first try | Valid JSON, after retry | Latency p50 | Latency p95 | First token p50 | Cost per summary |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| (not run yet) | | | | | | | |
+| Gemini 3.5 Flash-Lite | 100% (10/10) | 90% (9/10) | 100% (10/10) | 1.7 s | 3.2 s | 0.5 s | $0.00156 |
+| Gemini 4 Carbon | 0% (0/10) | 0% (0/10) | 0% (0/10) | n/a | n/a | n/a | n/a |
 
-No results recorded yet. Run `npm run eval` with at least one API key to fill this in.
+Run on 2026-12-17: 10 tasks × 1 run(s) per model. Total spend: Gemini 3.5 Flash-Lite $0.01560, Gemini 4 Carbon $0.00000.
 <!-- BENCHMARK:END -->
 
 How to read the columns:

@@ -1,6 +1,6 @@
 // Provider and model registry. The first model listed for a provider is its default.
 //
-// Prices are USD per million tokens at standard (non-batch) rates, checked 2026-12-16:
+// Prices are USD per million tokens at standard (non-batch) rates, checked 2026-12-17:
 //   Anthropic  https://platform.claude.com/docs/en/about-claude/pricing
 //   OpenAI     https://developers.openai.com/api/docs/pricing
 //   Google     https://ai.google.dev/gemini-api/docs/pricing
@@ -107,10 +107,11 @@ export const MODELS = [
     scheduled: { from: '2027-01-01', inputPerMTok: 1.5, outputPerMTok: 7.5 },
   },
   {
-    id: 'gemini-4-argon',
+    // Gemini 4 Argon was retired for new users in December 2026; Carbon is its replacement.
+    id: 'gemini-4-carbon',
     provider: 'google',
-    name: 'Gemini 4 Argon',
-    label: 'Gemini 4 Argon · strongest',
+    name: 'Gemini 4 Carbon',
+    label: 'Gemini 4 Carbon · strongest',
     inputPerMTok: 4,
     outputPerMTok: 20,
   },

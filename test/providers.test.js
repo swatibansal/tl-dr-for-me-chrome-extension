@@ -181,13 +181,13 @@ test('Gemini: request shape, streamed text without thoughts, and usage including
 test('Gemini: a bad key (HTTP 400), a blocked prompt and MAX_TOKENS are all handled', async () => {
   const badKey = async () => new Response(JSON.stringify({ error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } }), { status: 400 });
   await assert.rejects(
-    streamMessage({ apiKey: 'k', model: 'gemini-4-argon', system: 's', messages: [], fetchImpl: badKey }),
+    streamMessage({ apiKey: 'k', model: 'gemini-4-carbon', system: 's', messages: [], fetchImpl: badKey }),
     (err) => friendlyError(err) === 'Google rejected the API key. Check it in Settings.',
   );
 
   const blocked = async () => sse([`data: ${JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' } })}\n\n`]);
   await assert.rejects(
-    streamMessage({ apiKey: 'k', model: 'gemini-4-argon', system: 's', messages: [], fetchImpl: blocked }),
+    streamMessage({ apiKey: 'k', model: 'gemini-4-carbon', system: 's', messages: [], fetchImpl: blocked }),
     (err) => err instanceof ApiError && /declined this page \(SAFETY\)/.test(err.message),
   );
 
@@ -256,7 +256,7 @@ test('OpenAI: PDF parts become a file input with a data URL', async () => {
 
 test('Gemini: PDF parts become inline_data before the text part', async () => {
   const rec = recorder(() => geminiResponse('{}'));
-  await streamMessage({ apiKey: 'k', model: 'gemini-4-argon', system: 's', messages: [{ role: 'user', content: PARTS }], fetchImpl: rec });
+  await streamMessage({ apiKey: 'k', model: 'gemini-4-carbon', system: 's', messages: [{ role: 'user', content: PARTS }], fetchImpl: rec });
   assert.deepEqual(rec.calls[0].body.contents[0].parts, [
     { inline_data: { mime_type: 'application/pdf', data: 'JVBERi0=' } },
     { text: 'Summarize.' },
