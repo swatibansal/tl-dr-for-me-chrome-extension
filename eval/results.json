@@ -7,25 +7,25 @@
       "model": "gemini-3.5-flash-lite",
       "runs": 10,
       "success": 10,
-      "validFirstTry": 9,
+      "validFirstTry": 10,
       "validFinal": 10,
-      "latencyP50": 1749,
-      "latencyP95": 3248,
-      "ttftP50": 471,
-      "costPerSummary": 0.00156047,
-      "totalCost": 0.015604699999999999
+      "latencyP50": 1794,
+      "latencyP95": 2162,
+      "ttftP50": 481,
+      "costPerSummary": 0.00135049,
+      "totalCost": 0.0135049
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "runs": 10,
-      "success": 0,
-      "validFirstTry": 0,
-      "validFinal": 0,
-      "latencyP50": null,
-      "latencyP95": null,
-      "ttftP50": null,
-      "costPerSummary": null,
-      "totalCost": 0
+      "success": 8,
+      "validFirstTry": 8,
+      "validFinal": 8,
+      "latencyP50": 45721,
+      "latencyP95": 196004,
+      "ttftP50": 43843,
+      "costPerSummary": 0.0079490625,
+      "totalCost": 0.0635925
     }
   ],
   "records": [
@@ -37,11 +37,11 @@
       "validFirstTry": true,
       "validFinal": true,
       "attempts": 1,
-      "latencyMs": 2283,
-      "ttftMs": 644,
+      "latencyMs": 1976,
+      "ttftMs": 526,
       "inputTokens": 1142,
-      "outputTokens": 604,
-      "costUsd": 0.0018525999999999998,
+      "outputTokens": 588,
+      "costUsd": 0.0018126,
       "failures": []
     },
     {
@@ -52,11 +52,11 @@
       "validFirstTry": true,
       "validFinal": true,
       "attempts": 1,
-      "latencyMs": 1450,
-      "ttftMs": 380,
+      "latencyMs": 1794,
+      "ttftMs": 527,
       "inputTokens": 1141,
-      "outputTokens": 326,
-      "costUsd": 0.0011573,
+      "outputTokens": 375,
+      "costUsd": 0.0012798,
       "failures": []
     },
     {
@@ -67,11 +67,11 @@
       "validFirstTry": true,
       "validFinal": true,
       "attempts": 1,
-      "latencyMs": 1362,
-      "ttftMs": 558,
+      "latencyMs": 1565,
+      "ttftMs": 1157,
       "inputTokens": 1145,
-      "outputTokens": 292,
-      "costUsd": 0.0010735,
+      "outputTokens": 226,
+      "costUsd": 0.0009085,
       "failures": []
     },
     {
@@ -82,11 +82,11 @@
       "validFirstTry": true,
       "validFinal": true,
       "attempts": 1,
-      "latencyMs": 1725,
-      "ttftMs": 400,
+      "latencyMs": 2162,
+      "ttftMs": 454,
       "inputTokens": 1053,
-      "outputTokens": 529,
-      "costUsd": 0.0016384000000000001,
+      "outputTokens": 558,
+      "costUsd": 0.0017109,
       "failures": []
     },
     {
@@ -94,14 +94,14 @@
       "task": "budget-manager",
       "run": 1,
       "success": true,
-      "validFirstTry": false,
+      "validFirstTry": true,
       "validFinal": true,
-      "attempts": 2,
-      "latencyMs": 3248,
-      "ttftMs": 466,
-      "inputTokens": 2727,
-      "outputTokens": 1028,
-      "costUsd": 0.0033881,
+      "attempts": 1,
+      "latencyMs": 1814,
+      "ttftMs": 521,
+      "inputTokens": 1061,
+      "outputTokens": 549,
+      "costUsd": 0.0016908,
       "failures": []
     },
     {
@@ -112,11 +112,11 @@
       "validFirstTry": true,
       "validFinal": true,
       "attempts": 1,
-      "latencyMs": 1982,
-      "ttftMs": 735,
+      "latencyMs": 1742,
+      "ttftMs": 481,
       "inputTokens": 1034,
-      "outputTokens": 480,
-      "costUsd": 0.0015102,
+      "outputTokens": 446,
+      "costUsd": 0.0014252,
       "failures": []
     },
     {
@@ -127,11 +127,11 @@
       "validFirstTry": true,
       "validFinal": true,
       "attempts": 1,
-      "latencyMs": 1797,
-      "ttftMs": 471,
+      "latencyMs": 1406,
+      "ttftMs": 408,
       "inputTokens": 1036,
-      "outputTokens": 384,
-      "costUsd": 0.0012707999999999999,
+      "outputTokens": 290,
+      "costUsd": 0.0010358,
       "failures": []
     },
     {
@@ -142,11 +142,11 @@
       "validFirstTry": true,
       "validFinal": true,
       "attempts": 1,
-      "latencyMs": 1749,
-      "ttftMs": 534,
+      "latencyMs": 1795,
+      "ttftMs": 470,
       "inputTokens": 1020,
-      "outputTokens": 405,
-      "costUsd": 0.0013185,
+      "outputTokens": 398,
+      "costUsd": 0.001301,
       "failures": []
     },
     {
@@ -157,11 +157,11 @@
       "validFirstTry": true,
       "validFinal": true,
       "attempts": 1,
-      "latencyMs": 1115,
-      "ttftMs": 449,
+      "latencyMs": 1024,
+      "ttftMs": 336,
       "inputTokens": 730,
-      "outputTokens": 266,
-      "costUsd": 0.000884,
+      "outputTokens": 237,
+      "costUsd": 0.0008115,
       "failures": []
     },
     {
@@ -172,141 +172,157 @@
       "validFirstTry": true,
       "validFinal": true,
       "attempts": 1,
-      "latencyMs": 1876,
-      "ttftMs": 550,
+      "latencyMs": 1908,
+      "ttftMs": 527,
       "inputTokens": 946,
-      "outputTokens": 491,
-      "costUsd": 0.0015113,
+      "outputTokens": 498,
+      "costUsd": 0.0015287999999999999,
       "failures": []
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "kafka-junior",
       "run": 1,
       "success": false,
       "validFirstTry": false,
       "validFinal": false,
       "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+      "error": "ApiError: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
       "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
+        "request failed: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
       ]
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "kafka-manager",
       "run": 1,
-      "success": false,
-      "validFirstTry": false,
-      "validFinal": false,
-      "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
-      "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
-      ]
+      "success": true,
+      "validFirstTry": true,
+      "validFinal": true,
+      "attempts": 1,
+      "latencyMs": 115455,
+      "ttftMs": 112634,
+      "inputTokens": 1141,
+      "outputTokens": 2128,
+      "costUsd": 0.00883575,
+      "failures": []
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "kafka-child",
       "run": 1,
-      "success": false,
-      "validFirstTry": false,
-      "validFinal": false,
-      "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
-      "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
-      ]
+      "success": true,
+      "validFirstTry": true,
+      "validFinal": true,
+      "attempts": 1,
+      "latencyMs": 45721,
+      "ttftMs": 44247,
+      "inputTokens": 1145,
+      "outputTokens": 1723,
+      "costUsd": 0.00732,
+      "failures": []
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "budget-professional",
       "run": 1,
-      "success": false,
-      "validFirstTry": false,
-      "validFinal": false,
-      "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
-      "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
-      ]
+      "success": true,
+      "validFirstTry": true,
+      "validFinal": true,
+      "attempts": 1,
+      "latencyMs": 196004,
+      "ttftMs": 191914,
+      "inputTokens": 1053,
+      "outputTokens": 2773,
+      "costUsd": 0.0111885,
+      "failures": []
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "budget-manager",
       "run": 1,
-      "success": false,
-      "validFirstTry": false,
-      "validFinal": false,
-      "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
-      "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
-      ]
+      "success": true,
+      "validFirstTry": true,
+      "validFinal": true,
+      "attempts": 1,
+      "latencyMs": 20668,
+      "ttftMs": 19246,
+      "inputTokens": 1061,
+      "outputTokens": 2722,
+      "costUsd": 0.01100325,
+      "failures": []
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "sleep-skeptic",
       "run": 1,
-      "success": false,
-      "validFirstTry": false,
-      "validFinal": false,
-      "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
-      "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
-      ]
+      "success": true,
+      "validFirstTry": true,
+      "validFinal": true,
+      "attempts": 1,
+      "latencyMs": 45838,
+      "ttftMs": 42959,
+      "inputTokens": 1034,
+      "outputTokens": 1801,
+      "costUsd": 0.00752925,
+      "failures": []
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "sleep-college",
       "run": 1,
-      "success": false,
-      "validFirstTry": false,
-      "validFinal": false,
-      "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
-      "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
-      ]
+      "success": true,
+      "validFirstTry": true,
+      "validFinal": true,
+      "attempts": 1,
+      "latencyMs": 20631,
+      "ttftMs": 20626,
+      "inputTokens": 1036,
+      "outputTokens": 1862,
+      "costUsd": 0.0077595,
+      "failures": []
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "injection-resist",
       "run": 1,
-      "success": false,
-      "validFirstTry": false,
-      "validFinal": false,
-      "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
-      "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
-      ]
+      "success": true,
+      "validFirstTry": true,
+      "validFinal": true,
+      "attempts": 1,
+      "latencyMs": 62860,
+      "ttftMs": 60326,
+      "inputTokens": 1020,
+      "outputTokens": 1205,
+      "costUsd": 0.00528375,
+      "failures": []
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "short-page",
       "run": 1,
-      "success": false,
-      "validFirstTry": false,
-      "validFinal": false,
-      "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
-      "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
-      ]
+      "success": true,
+      "validFirstTry": true,
+      "validFinal": true,
+      "attempts": 1,
+      "latencyMs": 45680,
+      "ttftMs": 43843,
+      "inputTokens": 730,
+      "outputTokens": 1100,
+      "costUsd": 0.0046725,
+      "failures": []
     },
     {
-      "model": "gemini-4-argon",
+      "model": "gemini-3.8-flash",
       "task": "spanish-custom",
       "run": 1,
       "success": false,
       "validFirstTry": false,
       "validFinal": false,
       "attempts": 0,
-      "error": "ApiError: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+      "error": "ApiError: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
       "failures": [
-        "request failed: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)."
+        "request failed: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
       ]
     }
   ]

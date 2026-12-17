@@ -130,11 +130,16 @@ The runner writes `eval/results.json` and replaces the table below.
 <!-- BENCHMARK:START -->
 | Model | Success | Valid JSON, first try | Valid JSON, after retry | Latency p50 | Latency p95 | First token p50 | Cost per summary |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Gemini 3.5 Flash-Lite | 100% (10/10) | 90% (9/10) | 100% (10/10) | 1.7 s | 3.2 s | 0.5 s | $0.00156 |
-| Gemini 4 Carbon | 0% (0/10) | 0% (0/10) | 0% (0/10) | n/a | n/a | n/a | n/a |
+| Gemini 3.5 Flash-Lite | 100% (10/10) | 100% (10/10) | 100% (10/10) | 1.8 s | 2.2 s | 0.5 s | $0.00135 |
+| Gemini 3.8 Flash | 80% (8/10) | 80% (8/10) | 80% (8/10) | 45.7 s | 196.0 s | 43.8 s | $0.00795 |
 
-Run on 2026-12-17: 10 tasks × 1 run(s) per model. Total spend: Gemini 3.5 Flash-Lite $0.01560, Gemini 4 Carbon $0.00000.
+Run on 2026-12-17: 10 tasks × 1 run(s) per model. Total spend: Gemini 3.5 Flash-Lite $0.01350, Gemini 3.8 Flash $0.06359.
 <!-- BENCHMARK:END -->
+
+The 2026-12-17 run used a Gemini API key on Google's free tier. Both Gemini 3.8 Flash failures
+were HTTP 503 "model is currently experiencing high demand" responses from the provider, not
+validation failures, and its latency reflects free-tier capacity at the time rather than the
+extension. Gemini 4 Carbon is not available on the free tier, so it is not in the table.
 
 How to read the columns:
 
