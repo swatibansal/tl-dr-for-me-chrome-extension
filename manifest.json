@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Persona Summarizer",
+  "name": "tl;dr-for-me",
   "version": "1.4.0",
   "description": "Summarize any page with Claude, GPT or Gemini for the reader you choose: a child, a student, a manager, or anyone you describe.",
   "minimum_chrome_version": "116",
@@ -24,7 +24,7 @@
     "https://*/*"
   ],
   "action": {
-    "default_title": "Open Persona Summarizer",
+    "default_title": "Open tl;dr-for-me",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png"
@@ -48,7 +48,7 @@
       "suggested_key": {
         "default": "Alt+Shift+S"
       },
-      "description": "Open Persona Summarizer"
+      "description": "Open tl;dr-for-me"
     }
   }
 }

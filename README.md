@@ -1,4 +1,4 @@
-# Persona Summarizer
+# tl;dr-for-me
 
 A Chrome extension that summarizes the page or PDF you are on with Claude, GPT or Gemini, written for the
 reader you choose: a child, a college student, a professional, a junior engineer, a manager, a
@@ -169,7 +169,7 @@ pages. It opens a browser window while it runs.
 
 ## Demo video
 
-`demo/persona-summarizer-demo.mp4` shows the extension on an arXiv abstract, the same paper as a
+`demo/tl-dr-for-me-demo.mp4` shows the extension on an arXiv abstract, the same paper as a
 PDF, and a Wikipedia article, with streaming, a custom reader, the validation-and-retry path
 (with a simulated invalid reply) and the benchmark table. It is recorded by `npm run demo`,
 which drives the extension in Chromium against the real pages and composes the two recordings
@@ -226,7 +226,7 @@ What it cannot protect against:
 
 ## Publishing
 
-`npm run package` creates `persona-summarizer-extension.zip` with only the files the
+`npm run package` creates `tl-dr-for-me-extension.zip` with only the files the
 extension needs. Before listing it on the Chrome Web Store:
 
 - This version is bring-your-own-key. If you want users to sign in instead of pasting a key,

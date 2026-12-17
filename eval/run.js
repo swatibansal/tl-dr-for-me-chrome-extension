@@ -11,6 +11,7 @@
 //   ANTHROPIC_API_KEY=... OPENAI_API_KEY=... GEMINI_API_KEY=... node eval/run.js
 //   node eval/run.js --models claude-haiku-5-5,gpt-6-luna --runs 3
 
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -179,8 +180,20 @@ function parseArgs(argv) {
   return args;
 }
 
+/** Read KEY=value lines from a .env file next to the project without overriding the environment. */
+function loadDotEnv(file) {
+  if (!existsSync(file)) return;
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const m = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (!m) continue;
+    const value = m[2].replace(/^(['"])(.*)\1$/, '$2');
+    if (!(m[1] in process.env)) process.env[m[1]] = value;
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  loadDotEnv(path.join(HERE, '..', '.env'));
   const keys = keysFromEnv(process.env);
   if (!Object.keys(keys).length) {
     console.error('Set at least one of ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY to run the benchmark.');

@@ -123,7 +123,7 @@ try {
   await panel.click('#rPoints li .source');
   await panel.waitForTimeout(800);
   check('source click shows the quote', await panel.isVisible('#rPoints li .quote'));
-  const highlighted = await site.evaluate(() => !!(window.CSS && CSS.highlights && CSS.highlights.has('persona-summarizer-source')));
+  const highlighted = await site.evaluate(() => !!(window.CSS && CSS.highlights && CSS.highlights.has('tldr-for-me-source')));
   check('source click highlights the passage on the page', highlighted, await status());
   check('status reports the highlight', /highlighted/i.test(await status()), await status());
 

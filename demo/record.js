@@ -6,7 +6,7 @@
 //   node demo/record.js --mock     no key needed; the API is mocked (to check the pipeline)
 //
 // Options: --model <id> (default: the first model of the first provider with a key),
-//          --out <file> (default demo/persona-summarizer-demo.mp4).
+//          --out <file> (default demo/tl-dr-for-me-demo.mp4).
 // Needs an ffmpeg with the drawtext and hstack filters: `ffmpeg` on PATH or $FFMPEG.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
@@ -22,7 +22,7 @@ import { MODELS, PROVIDERS } from '../core/models.js';
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const MOCK = args.includes('--mock');
-const OUT = path.resolve(flag('--out') || path.join(ROOT, 'demo', 'persona-summarizer-demo.mp4'));
+const OUT = path.resolve(flag('--out') || path.join(ROOT, 'demo', 'tl-dr-for-me-demo.mp4'));
 
 loadDotEnv(path.join(ROOT, '.env'));
 const keys = {};
@@ -41,10 +41,11 @@ console.log(`provider: ${PROVIDERS[provider].name}, model: ${model}${MOCK ? ' (A
 
 // ---------- recording ----------
 
+// Recent papers (2026): Bayesian-LoRA (ICML 2026), DAG-MoE (ICML 2026), the EB-JEPA library.
 const PAGES = {
-  abstract: 'https://arxiv.org/abs/1706.03762',
-  pdf: 'https://arxiv.org/pdf/1706.03762',
-  wikipedia: 'https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)',
+  abstract: 'https://arxiv.org/abs/2601.21003',
+  pdf: 'https://arxiv.org/pdf/2606.01062',
+  third: 'https://arxiv.org/abs/2602.03604',
 };
 // Window sizes, set through CDP once the windows exist; the recorded area is each window's
 // inner size, which is measured and used for the crop. Together they fill the 1280-px frame.
@@ -156,7 +157,7 @@ try {
 
   // 2. arXiv abstract, streaming
   await site.goto(PAGES.abstract, { waitUntil: 'domcontentloaded' });
-  caption('An arXiv abstract, summarized for a child. The summary streams in as the model writes it.');
+  caption('A 2026 arXiv paper on LoRA fine-tuning, summarized for a child. The summary streams in as the model writes it.');
   await sleep(1500);
   await summarize('Child');
   await sleep(3000);
@@ -182,27 +183,21 @@ try {
   // 3. arXiv PDF
   await site.goto(PAGES.pdf, { waitUntil: 'load' });
   await sleep(2500);
-  caption('The same paper as a PDF: its text is extracted locally with pdf.js, then summarized for a junior engineer.');
+  caption('A Mixture-of-Experts paper as a PDF: its text is extracted locally with pdf.js, then summarized for a junior engineer.');
   await sleep(1200);
   await summarize('Junior engineer');
   await sleep(3500);
 
-  // 4. Wikipedia with a custom reader (skipped if Wikipedia blocks automated traffic)
-  await site.goto(PAGES.wikipedia, { waitUntil: 'domcontentloaded' });
+  // 4. A third paper with a custom reader
+  await site.goto(PAGES.third, { waitUntil: 'domcontentloaded' });
   await sleep(1200);
-  await site.getByText('Maybe later').first().click({ timeout: 1500 }).catch(() => {}); // fundraising banner
-  const wikiOk = !/too many requests|error/i.test(await site.title());
-  if (wikiOk) {
-    caption('A Wikipedia article for a reader you describe yourself: a skeptical CFO.');
-    await panel.fill('#customInput', 'a skeptical CFO');
-    await sleep(600);
-    await panel.click('#customForm button[type=submit]');
-    await sleep(600);
-    await summarize();
-    await sleep(3500);
-  } else {
-    console.log('   Wikipedia refused the automated browser; skipping that segment.');
-  }
+  caption('A JEPA world-model paper for a reader you describe yourself: a skeptical CFO.');
+  await panel.fill('#customInput', 'a skeptical CFO');
+  await sleep(600);
+  await panel.click('#customForm button[type=submit]');
+  await sleep(600);
+  await summarize();
+  await sleep(3500);
 
   // 5. Validation and retry, with a simulated invalid first reply
   let calls = 0;

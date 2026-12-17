@@ -3,7 +3,7 @@
 // the CSS Custom Highlight API (selection as a fallback) and scrolls it into view.
 // The value of this expression is returned to the panel.
 (() => {
-  const NAME = 'persona-summarizer-source';
+  const NAME = 'tldr-for-me-source';
   const quote = String(window.__personaSummarizerQuote || '');
   const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TEXTAREA|SVG)$/;
 
@@ -46,9 +46,9 @@
   range.setEnd(end.node, end.offset);
 
   if (window.CSS && CSS.highlights && typeof Highlight === 'function') {
-    if (!document.getElementById('persona-summarizer-style')) {
+    if (!document.getElementById('tldr-for-me-style')) {
       const style = document.createElement('style');
-      style.id = 'persona-summarizer-style';
+      style.id = 'tldr-for-me-style';
       style.textContent = `::highlight(${NAME}) { background: #ffe36e; color: #1f1d1a; }`;
       document.documentElement.append(style);
     }

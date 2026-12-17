@@ -22,7 +22,7 @@ const routes = {
       customElements.define('my-article', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(paras(fixture('sleep-claims')))}; } });
     </script>`),
   '/hidden': () => page('Hidden', `<div>Accept cookies</div><main style="display:none"><article>${paras(fixture('transit-budget'))}</article></main>`),
-  '/results': () => page('Benchmark results', `<style>body{font:16px/1.5 -apple-system,Helvetica,sans-serif;margin:32px;color:#222}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left}th{background:#f3f3f3}h1{font-size:22px}</style><h1>Persona Summarizer benchmark</h1>${readmeTable()}`),
+  '/results': () => page('Benchmark results', `<style>body{font:16px/1.5 -apple-system,Helvetica,sans-serif;margin:32px;color:#222}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left}th{background:#f3f3f3}h1{font-size:22px}</style><h1>tl;dr-for-me benchmark</h1>${readmeTable()}`),
   '/late': () => page('Late', `<div id="root">Loading…</div><script>setTimeout(() => { document.getElementById('root').innerHTML = ${JSON.stringify(paras(fixture('huerto-es')))}; }, 3000);</script>`),
 };
 
