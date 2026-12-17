@@ -1,5 +1,5 @@
 import { PROVIDERS, getModel, modelsFor, providersWithKeys, pickModel } from '../core/models.js';
-import { BUILT_IN_PERSONAS, LENGTHS, customPersona } from '../core/personas.js';
+import { BUILT_IN_PERSONAS, LENGTHS, LANGUAGES, customPersona } from '../core/personas.js';
 import { summarize } from '../core/summarize.js';
 import { friendlyError } from '../core/llm.js';
 import { truncatePage } from '../core/prompt.js';
@@ -18,6 +18,7 @@ const state = {
   model: null, // null until at least one key is saved
   preferredModel: null, // last model the user picked, kept even if its key is removed
   length: 'medium',
+  language: 'auto', // output language code from LANGUAGES
   personaId: 'professional',
   custom: [], // free-text descriptions of user-defined readers
   blockedSites: [...DEFAULT_BLOCKED_SITES], // hostnames the extension never reads
@@ -28,7 +29,7 @@ const state = {
 init();
 
 async function init() {
-  const saved = await chrome.storage.local.get(['keys', 'apiKey', 'rememberKeys', 'model', 'length', 'personaId', 'custom', 'blockedSites']);
+  const saved = await chrome.storage.local.get(['keys', 'apiKey', 'rememberKeys', 'model', 'length', 'personaId', 'custom', 'blockedSites', 'language']);
   const onDisk = saved.keys && typeof saved.keys === 'object' ? saved.keys : {};
   if (saved.apiKey && !onDisk.anthropic) onDisk.anthropic = saved.apiKey; // v1.0 stored one Claude key here
   // Keys already saved on disk by an earlier version stay there until the user decides otherwise.
@@ -42,6 +43,7 @@ async function init() {
   if (saved.apiKey || saved.rememberKeys === undefined) await persistKeys();
   state.preferredModel = saved.model || null;
   state.length = LENGTHS[saved.length] ? saved.length : 'medium';
+  state.language = LANGUAGES[saved.language] ? saved.language : 'auto';
   state.custom = Array.isArray(saved.custom) ? saved.custom : [];
   state.personaId = saved.personaId || 'professional';
   if (!findPersona(state.personaId)) state.personaId = 'professional';
@@ -50,6 +52,7 @@ async function init() {
   renderKeyFields();
   renderModels();
   fillSelect($('length'), Object.entries(LENGTHS).map(([id, l]) => [id, l.label]), state.length);
+  fillSelect($('language'), Object.entries(LANGUAGES).map(([id, l]) => [id, l.label]), state.language);
   renderPersonas();
 
   if (!state.model) toggleSettings(true);
@@ -78,6 +81,7 @@ async function init() {
     persist({ model: state.model });
   });
   $('length').addEventListener('change', (e) => persist({ length: (state.length = e.target.value) }));
+  $('language').addEventListener('change', (e) => persist({ language: (state.language = e.target.value) }));
   $('customForm').addEventListener('submit', addCustomPersona);
   $('go').addEventListener('click', run);
   $('stop').addEventListener('click', () => state.controller && state.controller.abort());
@@ -486,6 +490,7 @@ async function run() {
       model,
       persona,
       length: state.length,
+      language: state.language,
       page,
       signal: state.controller.signal,
       onPartial: (partial) => render(partial, true),

@@ -26,6 +26,7 @@ export async function summarize({
   model,
   persona,
   length = 'medium',
+  language = 'auto',
   page,
   signal,
   onPartial,
@@ -34,7 +35,7 @@ export async function summarize({
 }) {
   const system = buildSystemPrompt();
   // A string for web pages; [pdfPart, textPart] when the page is an attached PDF.
-  const messages = [{ role: 'user', content: buildUserContent({ persona, length, page }) }];
+  const messages = [{ role: 'user', content: buildUserContent({ persona, length, page, language }) }];
   const attempts = [];
   let result = null;
 

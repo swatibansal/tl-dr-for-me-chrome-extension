@@ -45,6 +45,14 @@ export const BUILT_IN_PERSONAS = [
   },
 ];
 
+/** Output languages. `auto` keeps the page's language. */
+export const LANGUAGES = {
+  auto: { label: 'Same as page', name: null },
+  hi: { label: 'Hindi', name: 'Hindi' },
+  es: { label: 'Spanish', name: 'Spanish' },
+  fr: { label: 'French', name: 'French' },
+};
+
 export const LENGTHS = {
   short: { label: 'Short', keyPoints: 3 },
   medium: { label: 'Medium', keyPoints: 5 },

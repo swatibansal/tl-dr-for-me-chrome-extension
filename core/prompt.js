@@ -1,5 +1,5 @@
 import { SUMMARY_SCHEMA } from './schema.js';
-import { LENGTHS } from './personas.js';
+import { LENGTHS, LANGUAGES } from './personas.js';
 
 // ~60K characters is roughly 15K tokens: enough for long articles, cheap on any model.
 export const MAX_PAGE_CHARS = 60_000;
@@ -28,7 +28,8 @@ export function buildSystemPrompt() {
     '- questions: follow-up questions this reader might ask next. Use [] if none.',
     '',
     'Base every statement on the page. Do not add facts the page does not contain.',
-    'Write in the same language as the page unless the reader description says otherwise.',
+    'Write in the same language as the page, unless the request has an "Output language" line:',
+    'then write everything in that language.',
   ].join('\n');
 }
 
@@ -43,7 +44,13 @@ export function neutralize(text) {
   return String(text || '').replace(/<\s*\/?\s*page_content\s*>/gi, '[tag removed]');
 }
 
-export function buildUserMessage({ persona, length = 'medium', page }) {
+/** "Output language: Hindi." for a chosen language; empty for `auto` or unknown codes. */
+export function languageLine(language) {
+  const lang = LANGUAGES[language];
+  return lang && lang.name ? `Output language: ${lang.name}.` : '';
+}
+
+export function buildUserMessage({ persona, length = 'medium', page, language = 'auto' }) {
   const len = LENGTHS[length] || LENGTHS.medium;
   const { text, truncated } = truncatePage(page.text);
   const attached = page.attachment;
@@ -55,6 +62,7 @@ export function buildUserMessage({ persona, length = 'medium', page }) {
     `Tone: ${persona.tone}`,
     `Focus on: ${persona.focus}`,
     `Length: exactly ${len.keyPoints} key points.`,
+    languageLine(language),
     '',
     truncated ? 'Note: the page was long and has been cut off at the end.' : '',
     '<page_content>',
@@ -73,8 +81,8 @@ export function buildUserMessage({ persona, length = 'medium', page }) {
  * Content for the first user turn: the message string, or [pdfPart, textPart] when the page
  * is an attached PDF. Parts are { type: 'pdf', data, filename } | { type: 'text', text }.
  */
-export function buildUserContent({ persona, length = 'medium', page }) {
-  const text = buildUserMessage({ persona, length, page });
+export function buildUserContent({ persona, length = 'medium', page, language = 'auto' }) {
+  const text = buildUserMessage({ persona, length, page, language });
   if (!page.attachment) return text;
   const { type, data, filename } = page.attachment;
   return [

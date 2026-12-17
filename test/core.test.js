@@ -6,7 +6,7 @@ import { parsePartialJson } from '../core/partial-json.js';
 import { streamMessage, ApiError, friendlyError } from '../core/llm.js';
 import { summarize } from '../core/summarize.js';
 import { costUsd, MODELS, PROVIDERS, modelsFor, availableModels, pickModel } from '../core/models.js';
-import { BUILT_IN_PERSONAS, customPersona } from '../core/personas.js';
+import { BUILT_IN_PERSONAS, LANGUAGES, customPersona } from '../core/personas.js';
 import { buildUserMessage, buildUserContent, buildSystemPrompt, neutralize, MAX_PAGE_CHARS } from '../core/prompt.js';
 import { toMarkdown, toHtml, toMailto, safeFilename } from '../core/export.js';
 import { VALID, sseResponse, fakeFetch } from './helpers.js';
@@ -258,4 +258,20 @@ test('summarize sends the attachment on the first turn and plain text on the ret
   const retry = fetch.calls[1].body.messages;
   assert.equal(retry[0].content[0].type, 'document');
   assert.equal(typeof retry[2].content, 'string');
+});
+
+// ---------- output language ----------
+
+test('LANGUAGES offers same-as-page plus Hindi, Spanish and French', () => {
+  assert.deepEqual(Object.keys(LANGUAGES), ['auto', 'hi', 'es', 'fr']);
+  assert.equal(LANGUAGES.auto.label, 'Same as page');
+  assert.equal(LANGUAGES.hi.name, 'Hindi');
+});
+
+test('buildUserMessage names the output language only when one is chosen', () => {
+  assert.doesNotMatch(buildUserMessage({ persona, page }), /Output language/);
+  assert.doesNotMatch(buildUserMessage({ persona, page, language: 'auto' }), /Output language/);
+  assert.match(buildUserMessage({ persona, page, language: 'hi' }), /^Output language: Hindi\.$/m);
+  assert.match(buildUserMessage({ persona, page, language: 'fr' }), /^Output language: French\.$/m);
+  assert.match(buildSystemPrompt(), /Output language/);
 });
