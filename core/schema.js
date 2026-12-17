@@ -12,7 +12,16 @@ export const SUMMARY_SCHEMA = {
       type: 'array',
       minItems: 3,
       maxItems: 7,
-      items: { type: 'string', minLength: 1, maxLength: 400 },
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['point', 'quote'],
+        properties: {
+          point: { type: 'string', minLength: 1, maxLength: 400 },
+          // A short verbatim excerpt from the page that supports the point; "" when there is none.
+          quote: { type: 'string', minLength: 0, maxLength: 300 },
+        },
+      },
     },
     glossary: {
       type: 'array',

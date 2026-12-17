@@ -25,7 +25,11 @@ export function stageExtension() {
 export const VALID_SUMMARY = {
   title: 'Consumer lag explained',
   tldr: 'Lag shows whether consumers keep up with producers.',
-  key_points: ['Lag is a gap between offsets.', 'Watch the trend.', 'Rebalances pause work.'],
+  key_points: [
+    { point: 'Lag is a gap between offsets.', quote: 'Consumer lag is the gap between the newest message' },
+    { point: 'Watch the trend.', quote: '' },
+    { point: 'Rebalances pause work.', quote: 'rebalance pauses consumption' },
+  ],
   glossary: [{ term: 'Offset', definition: 'Position of a message in a partition.' }],
   questions: ['How do I alert on lag?'],
 };

@@ -4,7 +4,10 @@ export function toMarkdown(summary, meta = {}) {
   const out = [`# ${summary.title}`, ''];
   if (meta.persona) out.push(`*Summarized for: ${meta.persona}*`, '');
   out.push(summary.tldr, '', '## Key points', '');
-  for (const p of summary.key_points) out.push(`- ${p}`);
+  for (const p of summary.key_points) {
+    out.push(`- ${pointText(p)}`);
+    if (quoteText(p)) out.push(`  > ${quoteText(p)}`);
+  }
   if (summary.glossary.length) {
     out.push('', '## Glossary', '');
     for (const g of summary.glossary) out.push(`- **${g.term}:** ${g.definition}`);
@@ -25,7 +28,7 @@ export function toPlainText(summary, meta = {}) {
   const out = [summary.title, ''];
   if (meta.persona) out.push(`Summarized for: ${meta.persona}`, '');
   out.push(summary.tldr, '', 'Key points:');
-  for (const p of summary.key_points) out.push(`  - ${p}`);
+  for (const p of summary.key_points) out.push(`  - ${pointText(p)}`);
   if (summary.glossary.length) {
     out.push('', 'Glossary:');
     for (const g of summary.glossary) out.push(`  - ${g.term}: ${g.definition}`);
@@ -42,6 +45,10 @@ export function toPlainText(summary, meta = {}) {
   return out.join('\n') + '\n';
 }
 
+// Key points are { point, quote } objects; older saved summaries may still hold strings.
+export const pointText = (p) => (typeof p === 'string' ? p : String((p && p.point) || ''));
+export const quoteText = (p) => (typeof p === 'string' ? '' : String((p && p.quote) || '').trim());
+
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
@@ -53,7 +60,8 @@ export function toHtml(summary, meta = {}) {
   const li = (items) => items.map((i) => `<li>${i}</li>`).join('');
   let html = `<h1>${esc(summary.title)}</h1>`;
   if (meta.persona) html += `<p><em>Summarized for: ${esc(meta.persona)}</em></p>`;
-  html += `<p>${esc(summary.tldr)}</p><h2>Key points</h2><ul>${li(summary.key_points.map(esc))}</ul>`;
+  const points = summary.key_points.map((p) => esc(pointText(p)) + (quoteText(p) ? `<br><small>“${esc(quoteText(p))}”</small>` : ''));
+  html += `<p>${esc(summary.tldr)}</p><h2>Key points</h2><ul>${li(points)}</ul>`;
   if (summary.glossary.length) {
     html += `<h2>Glossary</h2><ul>${li(
       summary.glossary.map((g) => `<strong>${esc(g.term)}:</strong> ${esc(g.definition)}`),

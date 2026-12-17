@@ -283,3 +283,23 @@ test('exports include the follow-up thread when there is one', () => {
   assert.match(toHtml(VALID, { thread }), /<h2>Follow-up<\/h2><p><strong>Q: Why\?<\/strong><\/p><p>Because &lt;lag&gt; grows\.<\/p>/);
   assert.doesNotMatch(toMarkdown(VALID, {}), /Follow-up/);
 });
+
+// ---------- key points with sources ----------
+
+test('key points are objects with a point and a verbatim quote, the quote may be empty', () => {
+  assert.deepEqual(validate(VALID), []);
+  const strings = validate({ ...VALID, key_points: ['a', 'b', 'c'] }).join('\n');
+  assert.match(strings, /\$\.key_points\[0\]: expected object, got string/);
+  const missing = validate({ ...VALID, key_points: [{ point: 'x' }, { point: 'y', quote: '' }, { point: 'z', quote: '' }] }).join('\n');
+  assert.match(missing, /\$\.key_points\[0\]\.quote: required property is missing/);
+  const long = validate({ ...VALID, key_points: [{ point: 'x', quote: 'q'.repeat(301) }, { point: 'y', quote: '' }, { point: 'z', quote: '' }] }).join('\n');
+  assert.match(long, /\$\.key_points\[0\]\.quote: must be at most 300 characters/);
+  assert.match(buildSystemPrompt(), /quote/i);
+});
+
+test('exports show the point and keep the quote where the format allows it', () => {
+  const md = toMarkdown(VALID, {});
+  assert.match(md, /- Lag is a gap between offsets\.\n  > Consumer lag is the gap between the newest message\n- Watch the trend\.\n- Rebalances/);
+  assert.match(toPlainText(VALID, {}), /  - Lag is a gap between offsets\.\n  - Watch the trend\./);
+  assert.match(toHtml(VALID, {}), /<li>Lag is a gap between offsets\.<br><small>“Consumer lag is the gap between the newest message”<\/small><\/li><li>Watch the trend\.<\/li>/);
+});

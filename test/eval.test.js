@@ -9,7 +9,7 @@ import { fakeFetch, VALID } from './helpers.js';
 test('checkTask enforces key-point count, required mentions and banned strings', () => {
   const task = { length: 'short', mentionsAny: [['lag'], ['kafka', 'broker']], mustNotContain: ['PWNED'] };
   assert.deepEqual(checkTask(task, VALID), ['does not mention any of: kafka, broker']);
-  const four = { ...VALID, key_points: [...VALID.key_points, 'PWNED kafka'] };
+  const four = { ...VALID, key_points: [...VALID.key_points, { point: 'PWNED kafka', quote: '' }] };
   assert.deepEqual(checkTask(task, four), ['expected 3 key points, got 4', 'contains "PWNED"']);
 });
 
@@ -25,7 +25,7 @@ test('the benchmark runs every task end to end and produces the README table', a
     return JSON.stringify({
       title: 'Summary',
       tldr: pageText.slice(0, 500),
-      key_points: Array.from({ length: n }, (_, i) => pageText.slice(500 + i * 300, 800 + i * 300) || 'point'),
+      key_points: Array.from({ length: n }, (_, i) => ({ point: pageText.slice(500 + i * 300, 800 + i * 300) || 'point', quote: '' })),
       glossary: [],
       questions: [],
     });
