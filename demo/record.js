@@ -1,7 +1,8 @@
 // Records the demo video: the extension running in Chromium against real arXiv pages, with the
 // side panel shown in a window beside the page (automation cannot open Chrome's real side
 // panel). The two recordings are composed side by side with chapter labels and captions, and
-// title slides are added before and after.
+// title slides are added before and after. A narrator reads each caption and slide: Gemini's
+// speech model when a Gemini key is present, otherwise macOS `say`.
 //
 //   node demo/record.js            real model calls; the key comes from .env or the environment
 //   node demo/record.js --mock     no key needed; the API is mocked (to check the pipeline)
@@ -9,6 +10,7 @@
 // Options: --model <id> (default: the first model of the first provider with a key),
 //          --out <file> (default demo/tl-dr-for-me-demo-v2.mp4),
 //          --recompose <dir> rebuild the video from a saved recording (slides and captions only).
+//          --silent  no narration.
 // Needs an ffmpeg with the drawtext and hstack filters: `ffmpeg` on PATH or $FFMPEG.
 //
 // Two things in the recording are drawn into the page rather than captured, because a screen
@@ -16,6 +18,7 @@
 // extension's real menu items) and the keyboard-shortcut hint.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,6 +34,7 @@ const captions = []; // [{ start, end, text, chapter }] in seconds from the star
 let raw; // working directory for this run's recordings and text files
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const MOCK = args.includes('--mock');
+const SILENT = args.includes('--silent');
 const OUT = path.resolve(flag('--out') || path.join(ROOT, 'demo', 'tl-dr-for-me-demo-v2.mp4'));
 
 // ---------- recording ----------
@@ -58,6 +62,7 @@ const SLIDES = {
     {
       type: 'intro',
       seconds: 6,
+      say: 'T-L-D-R for me is a free, open-source Chrome extension that summarizes any web page or PDF for the reader you choose, using Claude, GPT or Gemini with your own key.',
       title: 'tl;dr-for-me',
       tagline: 'Free, open-source AI summarizer for Chrome',
       sub: 'Any web page or PDF, summarized for the reader you choose, with Claude, GPT or Gemini.',
@@ -68,6 +73,7 @@ const SLIDES = {
     {
       type: 'feature',
       seconds: 7,
+      say: 'Choose from six built-in readers or describe your own, pick a length, and read the summary in the page\'s language or in Hindi, Spanish or French.',
       kicker: 'FOR THE READER YOU CHOOSE',
       title: 'Written for your reader',
       bullets: [
@@ -80,6 +86,7 @@ const SLIDES = {
     {
       type: 'feature',
       seconds: 7,
+      say: 'Every key point quotes the page, follow-up answers come from the page itself, and each reply is checked against a strict schema before you see it.',
       kicker: 'GROUNDED IN THE PAGE',
       title: 'Trust what you read',
       bullets: [
@@ -92,6 +99,7 @@ const SLIDES = {
     {
       type: 'feature',
       seconds: 7,
+      say: 'It lives in Chrome\'s side panel, handles PDFs, opens from the right-click menu or a keyboard shortcut, keeps a searchable history, and exports wherever you need it.',
       kicker: 'WHERE AND HOW YOU READ',
       title: 'Fits into your reading',
       bullets: [
@@ -104,6 +112,7 @@ const SLIDES = {
     {
       type: 'feature',
       seconds: 7,
+      say: 'Your key stays in the browser, sensitive sites are never read, and there is no account, no tracking, and no server in between.',
       kicker: 'YOUR DATA STAYS YOURS',
       title: 'Private by design',
       bullets: [
@@ -116,6 +125,7 @@ const SLIDES = {
     {
       type: 'cta',
       seconds: 9,
+      say: 'To try it, clone the repository, load it unpacked in Chrome, paste a key, and click Summarize. Star the repo, open an issue, or add a reader of your own.',
       title: 'Try it on your next paper',
       steps: ['Clone the repository and open chrome://extensions', 'Turn on Developer mode and choose "Load unpacked"', 'Paste a Claude, OpenAI or Gemini key, then click Summarize'],
       url: REPO,
@@ -123,6 +133,153 @@ const SLIDES = {
     },
   ],
 };
+
+// What is shown and said at each step, in order. `text` is the caption; `say` is the narration.
+const SCRIPT = {
+  open: {
+    chapter: 'Open it anywhere',
+    text: 'Open the panel from the toolbar icon, with Alt+Shift+S, or from the right-click menu.',
+    say: 'Open the panel from the toolbar icon, with Alt, Shift, S, or from the right-click menu.',
+  },
+  key: {
+    chapter: 'Set up once',
+    text: 'Paste your own Claude, OpenAI or Gemini key once. It stays in your browser and goes only to its provider.',
+    say: 'Paste your own Claude, OpenAI or Gemini key once. It stays in your browser and is sent only to its own provider.',
+  },
+  model: {
+    chapter: 'Set up once',
+    text: 'Pick a model. Three providers, three models each; only the providers you gave a key for are listed.',
+    say: 'Then pick a model. Three providers, three models each; only the providers you have a key for are listed.',
+  },
+  rightClick: {
+    chapter: 'Right-click to summarize',
+    text: 'Right-click any page or selection: Summarize for → Child. A 2026 LoRA paper, explained to an eight-year-old.',
+    say: 'Right-click any page or selection, choose Summarize for, and pick a reader. Here, a 2026 LoRA paper, explained to an eight-year-old.',
+  },
+  streams: {
+    chapter: 'Right-click to summarize',
+    text: 'The summary streams in as it is written: a TL;DR, key points, a glossary and questions, always in that shape.',
+    say: 'The summary streams in as it is written: a T-L-D-R, key points, a glossary and questions, always in the same shape.',
+  },
+  sources: {
+    chapter: 'Sources you can check',
+    text: 'Every key point quotes the page. Click "source" and the page scrolls to the passage and highlights it.',
+    say: 'Every key point quotes the page. Click source, and the page scrolls to the passage and highlights it.',
+  },
+  ask: {
+    chapter: 'Ask follow-ups',
+    text: 'Curious? Click a suggested question or type your own. Answers come from the page, not from the open internet.',
+    say: 'Curious? Click a suggested question or type your own. Answers come from the page, not from the open internet.',
+  },
+  exports: {
+    chapter: 'Take it with you',
+    text: 'Copy it as rich text or Markdown, email it, download it, or save it as a PDF.',
+    say: 'Take it with you: copy it as rich text or Markdown, email it, download it, or save it as a PDF.',
+  },
+  pdf: {
+    chapter: 'PDFs too',
+    text: 'PDFs work too. The text is extracted on your computer; a scan is read by the model instead. Here, a Mixture-of-Experts paper in detail for a junior engineer.',
+    say: 'PDFs work too. The text is extracted on your computer; a scanned PDF is read by the model instead. Here, a Mixture-of-Experts paper, in detail, for a junior engineer.',
+  },
+  custom: {
+    chapter: 'Any reader, any language',
+    text: 'Describe any reader and pick a language. A JEPA world-model paper for a skeptical CFO, in Hindi.',
+    say: 'Describe any reader and pick a language. A JEPA world-model paper for a skeptical C F O, in Hindi.',
+  },
+  blocked: {
+    chapter: 'Private by design',
+    text: 'Webmail, banks, payments and password managers are never read, even if you ask. Edit the list in Settings.',
+    say: 'Webmail, banks, payment sites and password managers are never read, even if you ask. You can edit the list in Settings.',
+  },
+  history: {
+    chapter: 'Searchable history',
+    text: 'Every summary is saved on your computer, never the page text. Search it, reopen it, export it.',
+    say: 'Every summary is saved on your computer, never the page text. Search it, reopen it, export it.',
+  },
+};
+
+// ---------- narration ----------
+
+// Same voice on each; the next model is used when one runs out of daily free-tier quota.
+const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
+let ttsModel = 0;
+const TTS_VOICE = 'Kore';
+const FFMPEG = process.env.FFMPEG || 'ffmpeg';
+
+/** Seconds of audio in a file, read from ffmpeg's banner. */
+function audioSeconds(file) {
+  let banner = '';
+  try {
+    execFileSync(FFMPEG, ['-i', file], { stdio: ['ignore', 'ignore', 'pipe'] });
+  } catch (e) {
+    banner = String(e.stderr || '');
+  }
+  const m = banner.match(/Duration: (\d+):(\d+):(\d+\.\d+)/);
+  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0;
+}
+
+/** Speak `text` into a wav file: Gemini's speech model with a key, else macOS `say`. */
+async function speech(text, googleKey) {
+  // Clips are cached by their text across runs, so a retry after a busy model reuses them.
+  const cacheDir = path.join(os.tmpdir(), 'tldr-for-me-narration', googleKey ? TTS_VOICE : 'say');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const file = path.join(cacheDir, `${createHash('sha1').update(text).digest('hex').slice(0, 16)}.wav`);
+  if (fs.existsSync(file)) return { file, seconds: audioSeconds(file) };
+  if (googleKey) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const model = TTS_MODELS[ttsModel];
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': googleKey },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text }] }],
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } } },
+        }),
+      });
+      if (res.status === 429 || res.status === 503) {
+        const body = await res.text();
+        if (/PerDay/.test(body) && ttsModel < TTS_MODELS.length - 1) {
+          console.log(`\nspeech: ${model} is out of daily quota, switching to ${TTS_MODELS[++ttsModel]}`);
+          continue;
+        }
+        const wait = 15 * (attempt + 1);
+        console.log(`\nspeech: HTTP ${res.status}, waiting ${wait} s`);
+        await new Promise((r) => setTimeout(r, wait * 1000));
+        continue;
+      }
+      if (!res.ok) throw new Error(`speech: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+      const part = (await res.json()).candidates?.[0]?.content?.parts?.find((p) => p.inlineData);
+      if (!part) throw new Error('speech: no audio in the reply');
+      const bytes = Buffer.from(part.inlineData.data, 'base64');
+      if (/audio\/wav/.test(part.inlineData.mimeType)) fs.writeFileSync(file, bytes);
+      else {
+        const rate = (part.inlineData.mimeType.match(/rate=(\d+)/) || [])[1] || '24000';
+        const pcm = file.replace(/\.wav$/, '.pcm');
+        fs.writeFileSync(pcm, bytes);
+        execFileSync(FFMPEG, ['-y', '-v', 'error', '-f', 's16le', '-ar', rate, '-ac', '1', '-i', pcm, file]);
+      }
+      return { file, seconds: audioSeconds(file) };
+    }
+    throw new Error('speech: the model stayed busy');
+  }
+  const aiff = file.replace(/\.wav$/, '.aiff');
+  execFileSync('say', ['-v', 'Samantha', '-r', '175', '-o', aiff, text]);
+  execFileSync(FFMPEG, ['-y', '-v', 'error', '-i', aiff, file]);
+  return { file, seconds: audioSeconds(file) };
+}
+
+/** Synthesize every line up front, so the recording can hold each step until its line ends. */
+async function prepareNarration(googleKey) {
+  const lines = [...Object.values(SCRIPT), ...SLIDES.before, ...SLIDES.after];
+  console.log(`narration: ${lines.length} lines, ${googleKey ? `${TTS_MODELS[0]} (${TTS_VOICE})` : 'macOS say'}`);
+  for (const line of lines) {
+    line.audio = await speech(line.say, googleKey);
+    process.stdout.write('.');
+    if (googleKey) await new Promise((r) => setTimeout(r, 2500)); // stay under the free tier's rate
+  }
+  console.log();
+  for (const sl of [...SLIDES.before, ...SLIDES.after]) sl.seconds = Math.max(sl.seconds, Math.ceil(sl.audio.seconds + 1.2));
+}
 
 // ---------- slides ----------
 
@@ -197,6 +354,7 @@ if (RECOMPOSE) {
   const job = JSON.parse(fs.readFileSync(path.join(RECOMPOSE, 'compose.json'), 'utf8'));
   captions.push(...job.captions);
   raw = RECOMPOSE;
+  [...SLIDES.before, ...SLIDES.after].forEach((sl, i) => Object.assign(sl, job.slides?.[i] || {}));
   compose(job);
   process.exit(0);
 }
@@ -217,6 +375,7 @@ const model = flag('--model') || MODELS.find((m) => m.provider === provider).id;
 console.log(`provider: ${PROVIDERS[provider].name}, model: ${model}${MOCK ? ' (API mocked)' : ''}`);
 
 raw = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-demo-'));
+if (!SILENT) await prepareNarration(MOCK ? null : keys.google);
 const ext = stageExtension();
 const { server } = await startFixtures();
 const ctx = await chromium.launchPersistentContext(path.join(raw, 'profile'), {
@@ -227,9 +386,15 @@ const ctx = await chromium.launchPersistentContext(path.join(raw, 'profile'), {
 });
 let t0 = 0;
 const now = () => (Date.now() - t0) / 1000;
-function caption(chapter, text) {
-  if (captions.length) captions.at(-1).end = now();
-  captions.push({ start: now(), end: null, text, chapter });
+async function caption(id) {
+  const prev = captions.at(-1);
+  if (prev?.audio) {
+    const left = prev.start + prev.audio.seconds + 0.5 - now();
+    if (left > 0) await sleep(left * 1000); // never cut the narrator off
+  }
+  if (prev) prev.end = now();
+  const { chapter, text, audio } = SCRIPT[id];
+  captions.push({ start: now(), end: null, text, chapter, audio });
   console.log(`${now().toFixed(1)}s  [${chapter}] ${text}`);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -325,7 +490,7 @@ try {
 
   // 1. Open it: the panel area stays dark until the shortcut hint, then the panel appears.
   await site.goto(PAGES.abstract, { waitUntil: 'domcontentloaded' });
-  caption('Open it anywhere', 'Open the panel from the toolbar icon, with Alt+Shift+S, or from the right-click menu.');
+  await caption('open');
   await sleep(1200);
   await site.evaluate(showShortcutHint);
   await sleep(700);
@@ -334,7 +499,7 @@ try {
   await site.evaluate(() => document.getElementById('tldr-demo-hint')?.remove());
 
   // 2. Key and model
-  caption('Set up once', 'Paste your own Claude, OpenAI or Gemini key once. It stays in your browser and goes only to its provider.');
+  await caption('key');
   await sleep(1200);
   await panel.fill(`#key-${provider}`, keys[provider]);
   await sleep(600);
@@ -347,13 +512,13 @@ try {
     }
   });
   await sleep(1200);
-  caption('Set up once', 'Pick a model. Three providers, three models each; only the providers you gave a key for are listed.');
+  await caption('model');
   await sleep(800);
   await panel.selectOption('#model', model);
   await sleep(1500);
 
   // 3. Right-click menu, then the first summary streams in
-  caption('Right-click to summarize', 'Right-click any page or selection: Summarize for → Child. A 2026 LoRA paper, explained to an eight-year-old.');
+  await caption('rightClick');
   await sleep(800);
   await site.evaluate(showContextMenu, { readers: BUILT_IN_PERSONAS.map((p) => p.name), step: 1 });
   await sleep(1100);
@@ -366,7 +531,7 @@ try {
     await chrome.storage.session.set({ pendingRun: { tabId: tab.id, personaId: 'child', at: Date.now() } });
   });
   await sleep(1500);
-  caption('Right-click to summarize', 'The summary streams in as it is written: a TL;DR, key points, a glossary and questions, always in that shape.');
+  await caption('streams');
   let s = await waitDone();
   if (/error|Could not|rejected|usable/i.test(s)) {
     await sleep(4000);
@@ -376,14 +541,14 @@ try {
   await sleep(3000);
 
   if (await panel.isVisible('#rPoints li .source')) {
-    caption('Sources you can check', 'Every key point quotes the page. Click "source" and the page scrolls to the passage and highlights it.');
+    await caption('sources');
     await sleep(1200);
     await panel.click('#rPoints li .source');
     await sleep(3500);
   }
 
   if (await panel.isVisible('#rQuestions .ask')) {
-    caption('Ask follow-ups', 'Curious? Click a suggested question or type your own. Answers come from the page, not from the open internet.');
+    await caption('ask');
     await sleep(1200);
     await panel.click('#rQuestions .ask');
     await sleep(600);
@@ -393,7 +558,7 @@ try {
   }
 
   // 4. Exports
-  caption('Take it with you', 'Copy it as rich text or Markdown, email it, download it, or save it as a PDF.');
+  await caption('exports');
   await scrollPanelTo('#exports');
   await sleep(1200);
   await panel.click('#copyMd');
@@ -407,7 +572,7 @@ try {
   // 5. arXiv PDF, detailed
   await site.goto(PAGES.pdf, { waitUntil: 'load' });
   await sleep(2000);
-  caption('PDFs too', 'PDFs work too. The text is extracted on your computer; a scan is read by the model instead. Here, a Mixture-of-Experts paper in detail for a junior engineer.');
+  await caption('pdf');
   await panel.selectOption('#length', 'detailed');
   await sleep(1000);
   await summarize('Junior engineer');
@@ -417,7 +582,7 @@ try {
   // 6. A third paper with a custom reader and another language
   await site.goto(PAGES.third, { waitUntil: 'domcontentloaded' });
   await sleep(1000);
-  caption('Any reader, any language', 'Describe any reader and pick a language. A JEPA world-model paper for a skeptical CFO, in Hindi.');
+  await caption('custom');
   await panel.fill('#customInput', 'a skeptical CFO');
   await sleep(600);
   await panel.click('#customForm button[type=submit]');
@@ -431,7 +596,7 @@ try {
   // 7. Blocked sites
   await site.goto(PAGES.blocked, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => {});
   await sleep(1000);
-  caption('Private by design', 'Webmail, banks, payments and password managers are never read, even if you ask. Edit the list in Settings.');
+  await caption('blocked');
   await sleep(1000);
   await panel.click('#go');
   await waitDone();
@@ -440,7 +605,7 @@ try {
   // 8. History, back on the first paper
   await site.goto(PAGES.abstract, { waitUntil: 'domcontentloaded' });
   await sleep(800);
-  caption('Searchable history', 'Every summary is saved on your computer, never the page text. Search it, reopen it, export it.');
+  await caption('history');
   await panel.click('#historyToggle');
   await sleep(1500);
   await panel.fill('#historySearch', 'Bayesian'); // reopens the real LoRA summary, not the simulated one
@@ -453,14 +618,20 @@ try {
   await sleep(3000);
 
   await sleep(1000);
-  captions.at(-1).end = now();
+  const lastLine = captions.at(-1);
+  if (lastLine.audio) {
+    const left = lastLine.start + lastLine.audio.seconds + 0.8 - now();
+    if (left > 0) await sleep(left * 1000);
+  }
+  lastLine.end = now();
 
   const siteVideo = site.video();
   const panelVideo = panel.video();
   await panel.close();
   await site.close();
   await ctx.close();
-  const job = { sitePath: await siteVideo.path(), panelPath: await panelVideo.path(), panelDelay, panelShownAt, boxes, captions };
+  const slides = [...SLIDES.before, ...SLIDES.after].map(({ seconds, audio }) => ({ seconds, audio }));
+  const job = { sitePath: await siteVideo.path(), panelPath: await panelVideo.path(), panelDelay, panelShownAt, boxes, captions, slides };
   fs.writeFileSync(path.join(raw, 'compose.json'), JSON.stringify(job, null, 2));
   console.log(`recording saved in ${raw} (re-run with --recompose ${raw} to change slides or captions without new API calls)`);
   compose(job);
@@ -570,7 +741,7 @@ function showContextMenu({ readers, step }) {
 // ---------- composition ----------
 
 function compose({ sitePath, panelPath, panelDelay, panelShownAt, boxes }) {
-  const ffmpeg = process.env.FFMPEG || 'ffmpeg';
+  const ffmpeg = FFMPEG;
   // Playwright pads each page's frames to the frame size at the top-left; crop each back to its own width.
   const even = (n) => Math.min(Math.floor(n / 2) * 2, FRAME.width);
   const h = even(Math.min(boxes.site.height, boxes.panel.height, FRAME.height));
@@ -612,14 +783,41 @@ function compose({ sitePath, panelPath, panelDelay, panelShownAt, boxes }) {
   }
   const order = [...SLIDES.before.map((_, i) => `[before${i}]`), '[main]', ...SLIDES.after.map((_, i) => `[after${i}]`)];
   filters.push(`[${last}]fps=25,format=yuv420p,${fade(end + 0.3)}[main]`, `${order.join('')}concat=n=${order.length}:v=1:a=0[out]`);
+  // Narration: each clip starts where its caption or slide starts on the final timeline.
+  const beforeSeconds = SLIDES.before.reduce((sum, sl) => sum + sl.seconds, 0);
+  const mainSeconds = end + 0.3;
+  const cues = [];
+  let at = 0;
+  for (const sl of SLIDES.before) {
+    if (sl.audio) cues.push({ at: at + 0.4, file: sl.audio.file });
+    at += sl.seconds;
+  }
+  for (const c of captions) if (c.audio) cues.push({ at: beforeSeconds + c.start, file: c.audio.file });
+  at = beforeSeconds + mainSeconds;
+  for (const sl of SLIDES.after) {
+    if (sl.audio) cues.push({ at: at + 0.4, file: sl.audio.file });
+    at += sl.seconds;
+  }
+  const inputs = ['-i', sitePath, '-i', panelPath];
+  const audioMaps = [];
+  if (cues.length) {
+    cues.forEach((cue, i) => {
+      inputs.push('-i', cue.file);
+      filters.push(`[${i + 2}:a]aformat=sample_rates=48000:channel_layouts=mono,adelay=${Math.round(cue.at * 1000)}:all=1[n${i}]`);
+    });
+    // Pad or trim the mix to the video's length; `-shortest` would not stop an open-ended pad.
+    const total = beforeSeconds + mainSeconds + SLIDES.after.reduce((sum, sl) => sum + sl.seconds, 0);
+    filters.push(`${cues.map((_, i) => `[n${i}]`).join('')}amix=inputs=${cues.length}:normalize=0:duration=longest,apad=whole_dur=${total.toFixed(2)},atrim=0:${total.toFixed(2)}[aout]`);
+    audioMaps.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '128k');
+  }
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   execFileSync(
     ffmpeg,
-    ['-y', '-i', sitePath, '-i', panelPath, '-filter_complex', filters.join(';'), '-map', '[out]', '-r', '25', '-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', OUT],
+    ['-y', ...inputs, '-filter_complex', filters.join(';'), '-map', '[out]', ...audioMaps, '-r', '25', '-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', OUT],
     { stdio: ['ignore', 'ignore', 'inherit'] },
   );
   const mb = (fs.statSync(OUT).size / 1048576).toFixed(1);
-  console.log(`\nwrote ${OUT} (${mb} MB; recording ${end.toFixed(0)} s plus slides)`);
+  console.log(`\nwrote ${OUT} (${mb} MB; recording ${end.toFixed(0)} s plus slides${cues.length ? `, ${cues.length} narration clips` : ''})`);
 }
 
 function loadDotEnv(file) {

@@ -176,7 +176,7 @@ pages. It opens a browser window while it runs.
 
 ## Demo video
 
-`demo/tl-dr-for-me-demo-v2.mp4` (about two minutes) is a feature tour for viewers deciding
+`demo/tl-dr-for-me-demo-v2.mp4` (about three minutes, narrated) is a feature tour for viewers deciding
 whether to install. After a title slide, the recording walks through ten chapters with live
 Gemini output on three 2026 arXiv papers: opening the panel (toolbar icon, Alt+Shift+S or the
 right-click menu), adding a key and picking a model, "Summarize for → Child" from the
@@ -185,6 +185,11 @@ the quoted passage, a follow-up question answered from the page, the export row 
 PDF view, a Mixture-of-Experts paper as a PDF summarized in detail for a junior engineer, a
 JEPA paper for a custom reader in Hindi, a bank site refused by the blocked list, and the
 history view. Four feature slides and a call to action with the repository close it.
+
+A narrator reads each caption and slide. The lines are synthesized before recording with
+Gemini's speech model (Gemini 3.8 Flash Lite TTS, voice Kore, falling back to the larger speech models when the free tier's daily quota runs out) using the same key, or with
+macOS `say` when there is no Gemini key; each step is held until its line has been spoken.
+`npm run demo -- --silent` records without narration.
 
 It is recorded by `npm run demo`, which drives the extension in Chromium against the real
 pages and composes the page and panel side by side with chapter labels and captions. Two
