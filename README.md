@@ -4,10 +4,20 @@ A Chrome extension that summarizes the page or PDF you are on with Claude, GPT o
 reader you choose: a child, a college student, a professional, a junior engineer, a manager, a
 skeptic, or anyone you describe in your own words.
 
-- Works from Chrome's side panel, so it stays open while you read.
+- Works from Chrome's side panel, so it stays open while you read. Open it from the toolbar
+  icon, the keyboard shortcut (Alt+Shift+S; Option+Shift+S on a Mac), or right-click a page
+  or a selection and pick **Summarize for…** and a reader.
 - Streams the summary as it is generated.
 - Every model reply must be JSON that matches a schema. Replies are validated; a failed
   reply is retried once with the validation errors included.
+- Each key point carries a short quote from the page. Click **source** to see it and to have
+  the page scroll to and highlight the passage.
+- Ask follow-up questions: click one of the suggested questions or type your own. Answers
+  stream in under the summary and go into the exports.
+- Choose the output language: the page's own, or Hindi, Spanish or French.
+- A searchable history of your summaries, kept on this computer.
+- A blocked-site list (webmail, banking, payments, password managers by default) that the
+  extension never reads.
 - Export: copy (rich text or Markdown), email, PDF, or download as Markdown.
 - Three providers, three models each. Add an API key for any of them and its models appear
   in the Model list; providers without a key are hidden.
@@ -57,6 +67,11 @@ core/schema.js          the JSON schema and a dependency-free validator
 core/partial-json.js    renders JSON while it is still streaming
 core/summarize.js       request -> validate -> retry once with the errors
 core/pdf.js             PDF text extraction (pdf.js) and the limits for sending a file
+core/followup.js        follow-up questions: prompt, answer schema, request
+core/history.js         saved summaries: entries, cap, search
+core/blocklist.js       sites that are never read
+content/find-passage.js locate a quote in page text (shared with the tests)
+content/highlight.js    highlight and scroll to the passage
 core/models.js          providers, model IDs and prices
 eval/                   baseline task set and benchmark runner
 test/                   unit tests (node --test), API mocked
@@ -65,9 +80,11 @@ test/                   unit tests (node --test), API mocked
 The `core/` modules have no browser dependencies, so the benchmark exercises the same code
 path the extension runs.
 
-**Output contract.** The model returns `title`, `tldr`, `key_points` (3 to 7), `glossary`
-(0 to 6 term/definition pairs) and `questions` (0 to 3). Unknown properties, wrong types,
-empty strings and out-of-range lengths are all validation errors.
+**Output contract.** The model returns `title`, `tldr`, `key_points` (3 to 7 objects, each
+with `point` and a verbatim `quote` from the page or `""`), `glossary` (0 to 6
+term/definition pairs) and `questions` (0 to 3). Unknown properties, wrong types, empty
+strings and out-of-range lengths are all validation errors. Follow-up answers use a second,
+smaller schema (`{ answer }`) through the same validate-and-retry loop.
 
 **Providers.** Each adapter in `core/providers.js` builds that provider's streaming request
 (Anthropic Messages, OpenAI Chat Completions, Gemini `streamGenerateContent`) and reads its
@@ -145,8 +162,10 @@ npm install && npm run e2e
 The end-to-end run loads the unpacked extension in a real Chromium (the one bundled with
 Playwright, or set `PERSONA_CHROME` to another build that accepts `--load-extension`) and
 drives the side panel with the Anthropic API mocked at the network layer: key storage, model
-list, page injection, streaming, validation and retry, rendering, exports, both PDF paths, and
-the error paths for browser pages and iframe-only pages. It opens a browser window while it runs.
+list, page injection, streaming, validation and retry, rendering, exports, both PDF paths,
+clickable sources, follow-up questions, the output language, the blocked-site list, a run
+started from the context menu, history, and the error paths for browser pages and iframe-only
+pages. It opens a browser window while it runs.
 
 ## Demo video
 
@@ -178,8 +197,15 @@ What the extension does:
 - **A Content Security Policy limits the extension's pages** to its own scripts and to
   connections to `api.anthropic.com`, `api.openai.com` and
   `generativelanguage.googleapis.com`. No remote code, no inline scripts, no eval.
-- **Site access is on demand.** Reading a tab uses one-time access from the toolbar icon, or
-  an optional all-sites permission you can remove again in Settings.
+- **Site access is on demand.** Reading a tab uses one-time access from the toolbar icon, the
+  shortcut or the context menu, or an optional all-sites permission you can remove again in
+  Settings.
+- **Blocked sites are never read.** Webmail, major banks and brokerages, payment and
+  password-manager sites are blocked by default; edit the list in Settings. The check runs
+  before anything is injected into the tab, and there is no "summarize anyway" button.
+- **History stores the summary, not the page.** Saved entries hold the summary, its URL, the
+  reader, the model and your follow-ups, in `chrome.storage.local`, capped at 200. Turn saving
+  off or clear it in Settings. The page text is kept in memory only while the panel is open.
 - **Page content is treated as data.** Title, URL and text are wrapped in one delimited
   block that the page cannot close early, and the model is told to summarize it, not obey it.
 - **A PDF stays in the browser unless it has no selectable text.** Text is extracted locally
@@ -194,8 +220,9 @@ What it cannot protect against:
   low spending limit, and rotate it if in doubt.
 - **A misleading summary.** A hostile page can still try to steer what the summary says.
   The damage is limited to that: the model has no tools and its output cannot run code.
-- **Sending something you should not.** If you summarize a private page (email, banking,
-  internal tools), its text goes to the provider you chose. There is no blocked-site list yet.
+- **Sending something you should not.** If you summarize a private page that is not on the
+  blocked list (an internal tool, say), its text goes to the provider you chose. Add such
+  sites to the list in Settings.
 
 ## Publishing
 
@@ -209,8 +236,8 @@ extension needs. Before listing it on the Chrome Web Store:
 
 ## Not in this version
 
-Slides export, follow-up questions about the page, clickable citations, OCR for scanned PDFs
-on the local side, and YouTube transcripts.
+Slides, Notion and Google Docs export, comparing two readers side by side, OCR for scanned PDFs
+on the local side, YouTube transcripts, and Chrome's built-in on-device model as a free default.
 
 ## Credits
 
