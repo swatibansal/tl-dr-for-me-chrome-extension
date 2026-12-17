@@ -58,7 +58,9 @@ to read it. Either click the toolbar icon on that tab (one-time access) or choos
 ## How it works
 
 ```
-sidepanel/panel.js      UI, export, calls the core
+background.js           service worker: side panel, keyboard shortcut, "Summarize for…" menu
+sidepanel/panel.js      UI, export, history, calls the core
+export/print.js         the PDF export view (print or save as PDF)
 content/extract.js      injected on click; Readability.js pulls out the article text
 core/prompt.js          system prompt, persona prompt, retry message
 core/llm.js             provider-neutral streaming client (fetch + SSE, no SDKs)
@@ -75,6 +77,9 @@ content/highlight.js    highlight and scroll to the passage
 core/models.js          providers, model IDs and prices
 eval/                   baseline task set and benchmark runner
 test/                   unit tests (node --test), API mocked
+e2e/                    browser suite: the extension in Chromium, API mocked at the network
+demo/                   demo recorder, the video and its YouTube listing
+docs/superpowers/       design specs and implementation plans
 ```
 
 The `core/` modules have no browser dependencies, so the benchmark exercises the same code
