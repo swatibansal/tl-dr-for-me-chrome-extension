@@ -126,6 +126,26 @@ button.link { border: 0; background: none; color: var(--accent); padding: 2px 4p
 
 .status { min-height: 1.5em; margin: 10px 0 0; color: var(--muted); }
 
+.result .point { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.result button.source {
+  border: 0;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 0 8px;
+  min-height: 0;
+  font-size: 11px;
+  line-height: 18px;
+}
+.result button.source[aria-expanded="true"] { background: var(--accent); color: var(--accent-text); }
+.result .quote {
+  flex-basis: 100%;
+  margin: 4px 0 2px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
 .result button.ask {
   border: 0;
   background: none;

@@ -4,7 +4,7 @@ import { summarize } from '../core/summarize.js';
 import { answerQuestion } from '../core/followup.js';
 import { friendlyError } from '../core/llm.js';
 import { truncatePage } from '../core/prompt.js';
-import { toMarkdown, toPlainText, toHtml, toMailto, safeFilename } from '../core/export.js';
+import { toMarkdown, toPlainText, toHtml, toMailto, safeFilename, pointText, quoteText } from '../core/export.js';
 import { PDF_LIMITS, extractPdfText, checkPdfLimits, fileNameFromUrl, base64ToBytes } from '../core/pdf.js';
 import { DEFAULT_BLOCKED_SITES, normalizeSite, isBlocked } from '../core/blocklist.js';
 import { entryFrom, addEntry, searchEntries } from '../core/history.js';
@@ -770,9 +770,12 @@ function render(s, streaming) {
   $('rTitle').textContent = str(s.title);
   $('rTldr').textContent = str(s.tldr);
 
-  const points = arr(s.key_points).map(str).filter(Boolean);
+  const points = arr(s.key_points)
+    .map((p) => ({ point: pointText(p), quote: quoteText(p) }))
+    .filter((p) => p.point);
   $('rPointsWrap').hidden = points.length === 0;
-  fillList($('rPoints'), points);
+  if (streaming) fillList($('rPoints'), points.map((p) => p.point));
+  else fillPoints($('rPoints'), points);
 
   const glossary = arr(s.glossary).filter((g) => g && str(g.term));
   $('rGlossaryWrap').hidden = glossary.length === 0;
@@ -790,6 +793,63 @@ function render(s, streaming) {
   $('rQuestionsWrap').hidden = questions.length === 0;
   if (streaming) fillList($('rQuestions'), questions);
   else fillButtons($('rQuestions'), questions, ask);
+}
+
+/** Key points with a "source" toggle that shows the quote and highlights it on the page. */
+function fillPoints(ul, points) {
+  ul.replaceChildren(
+    ...points.map(({ point, quote }) => {
+      const li = document.createElement('li');
+      li.className = 'point';
+      const text = document.createElement('span');
+      text.textContent = point;
+      li.append(text);
+      if (quote) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'source';
+        button.textContent = 'source';
+        button.setAttribute('aria-expanded', 'false');
+        button.title = 'Show the passage this point came from';
+        const block = document.createElement('blockquote');
+        block.className = 'quote';
+        block.textContent = `“${quote}”`;
+        block.hidden = true;
+        button.addEventListener('click', () => {
+          const open = block.hidden;
+          block.hidden = !open;
+          button.setAttribute('aria-expanded', String(open));
+          if (open) showSourceOnPage(quote);
+        });
+        li.append(button, block);
+      }
+      return li;
+    }),
+  );
+}
+
+/** Scroll the summarized tab to the quote and highlight it, when that tab still shows the page. */
+async function showSourceOnPage(quote) {
+  const last = state.last;
+  if (!last || last.tabId == null || last.isPdf || !last.page) return;
+  let tab;
+  try {
+    tab = await chrome.tabs.get(last.tabId);
+  } catch {
+    return; // the tab was closed; the quote is still shown in the panel
+  }
+  if (!tab.url || tab.url.split('#')[0] !== String(last.page.url).split('#')[0]) {
+    setStatus('The tab has moved to another page; the quote is shown here instead.');
+    return;
+  }
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (q) => { window.__personaSummarizerQuote = q; }, args: [quote] });
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/find-passage.js', 'content/highlight.js'] });
+    const out = res && res.result;
+    setStatus(out && out.found ? (out.mode === 'exact' ? 'Passage highlighted on the page.' : 'Highlighted the start of the passage on the page.') : 'That passage was not found on the page; the quote is shown here instead.');
+  } catch {
+    setStatus('Could not reach the page to highlight the passage; the quote is shown here instead.');
+  }
 }
 
 function fillButtons(ul, items, onClick) {
