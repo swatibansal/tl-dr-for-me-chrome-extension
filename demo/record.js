@@ -53,6 +53,29 @@ const SITE = { width: 840, height: 860 }; // a normal window: tab strip and tool
 const PANEL = { width: 440, height: 800 }; // a popup window: title bar takes ~80 px
 const FRAME = { width: 1280, height: 720 };
 
+// Title cards shown before and after the screen recording. Each line: [text, size, gap-after].
+const INTRO_CARD = [
+  ['tl;dr-for-me', 64, 18],
+  ['A Chrome side panel that summarizes any page or PDF', 30, 8],
+  ['for the reader you choose, with Claude, GPT or Gemini.', 30, 40],
+  ['Streams as it writes  ·  JSON validated against a schema, retried once with the errors', 22, 12],
+  ['PDFs  ·  Clickable sources  ·  Follow-up questions  ·  Any output language', 22, 12],
+  ['Searchable history  ·  Blocked-site list  ·  Right-click menu and shortcut', 22, 12],
+  ['Bring your own key. Nothing leaves the browser until you click Summarize.', 22, 0],
+];
+const OUTRO_CARD = [
+  ['What this recording showed', 44, 28],
+  ['Streaming: the summary rendered while the model was still writing', 24, 10],
+  ['Schema: every reply validated; an invalid reply retried once with the errors', 24, 10],
+  ['PDFs: text extracted locally with pdf.js; scanned PDFs sent as a file', 24, 10],
+  ['Sources: each key point quotes the page and highlights the passage', 24, 10],
+  ['Follow-ups, history, output language, blocked sites, context menu', 24, 10],
+  ['Benchmark: the baseline task set on two models, with success, valid-JSON rate, latency and cost', 24, 36],
+  ['github.com/swatibansal/tl-dr-for-me-chrome-extension', 24, 0],
+];
+const CARD_SECONDS = { intro: 9, outro: 11 };
+const CARD_BG = '0x1b1a18';
+
 const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-demo-'));
 const ext = stageExtension();
 const { server, base } = await startFixtures();
@@ -245,6 +268,20 @@ try {
 
 // ---------- composition ----------
 
+/** A drawtext chain that centres `lines` vertically on the frame. Text goes through files, so no escaping. */
+function cardFilters(lines, prefix, font) {
+  const lineHeight = (size) => Math.round(size * 1.25);
+  const total = lines.reduce((sum, [, size, gap]) => sum + lineHeight(size) + gap, 0);
+  let y = Math.round((FRAME.height - total) / 2);
+  return lines.map(([text, size, gap], i) => {
+    const file = path.join(raw, `${prefix}-${i}.txt`);
+    fs.writeFileSync(file, text);
+    const filter = `drawtext=fontfile=${font}:textfile=${file}:fontsize=${size}:fontcolor=${i === 0 ? '0xffffff' : '0xd8d4cc'}:x=(w-text_w)/2:y=${y}`;
+    y += lineHeight(size) + gap;
+    return filter;
+  });
+}
+
 function compose(sitePath, panelPath, panelDelay, boxes) {
   const ffmpeg = process.env.FFMPEG || 'ffmpeg';
   const font = ['/System/Library/Fonts/Supplemental/Arial.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'].find((f) => fs.existsSync(f));
@@ -257,6 +294,9 @@ function compose(sitePath, panelPath, panelDelay, boxes) {
     `[0:v]crop=${siteW}:${h}:0:0[a]`,
     `[1:v]crop=${panelW}:${h}:0:0,tpad=start_duration=${panelDelay.toFixed(2)}:start_mode=clone[b]`,
     `[a][b]hstack=inputs=2:shortest=1,pad=${FRAME.width}:${FRAME.height}:(ow-iw)/2:(oh-ih)/2:color=#202020[v0]`,
+    // Title cards: a plain background with centred text, before and after the recording.
+    `color=c=${CARD_BG}:s=${FRAME.width}x${FRAME.height}:d=${CARD_SECONDS.intro}:r=25,${cardFilters(INTRO_CARD, 'intro', font).join(',')}[intro]`,
+    `color=c=${CARD_BG}:s=${FRAME.width}x${FRAME.height}:d=${CARD_SECONDS.outro}:r=25,${cardFilters(OUTRO_CARD, 'outro', font).join(',')}[outro]`,
   ];
   let last = 'v0';
   captions.forEach((c, i) => {
@@ -268,6 +308,8 @@ function compose(sitePath, panelPath, panelDelay, boxes) {
     );
     last = next;
   });
+  filters.push(`[${last}]fps=25,format=yuv420p[main]`, '[intro][main][outro]concat=n=3:v=1:a=0[out]');
+  last = 'out';
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   execFileSync(
     ffmpeg,
