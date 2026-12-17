@@ -175,7 +175,14 @@ try {
   await panel.fill(`#key-${provider}`, keys[provider]);
   await sleep(600);
   await panel.click('#keysForm button[type=submit]');
-  await sleep(1600);
+  await sleep(300);
+  // The panel shows the key's last four characters as a reminder; keep them out of the video.
+  await panel.evaluate(() => {
+    for (const input of document.querySelectorAll('#keyFields input[type=password]')) {
+      if (/^Saved/.test(input.placeholder)) input.placeholder = 'Saved';
+    }
+  });
+  await sleep(1300);
   await panel.selectOption('#model', model);
 
   // 2. arXiv abstract, streaming
@@ -240,7 +247,7 @@ try {
   caption('Every summary is saved locally, searchable, and can be reopened. Page text is never stored.');
   await panel.click('#historyToggle');
   await sleep(1500);
-  await panel.fill('#historySearch', 'arxiv');
+  await panel.fill('#historySearch', 'Bayesian'); // reopens the real LoRA summary, not the simulated one
   await sleep(1500);
   await panel.click('#historyList li .open');
   await sleep(2500);
